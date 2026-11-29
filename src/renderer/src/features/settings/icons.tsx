@@ -18,6 +18,10 @@ function base({ size = 18, ...rest }: IconProps): SVGProps<SVGSVGElement> {
   }
 }
 
+export function IconPhone(props: IconProps) {
+  return <svg {...base(props)}><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M10 5h4M11 19h2" /></svg>
+}
+
 export function IconBackup(props: IconProps) {
   return <svg {...base(props)}><path d="M4 4h16v5H4zM6 9v11h12V9M9 13h6M12 13v4" /></svg>
 }

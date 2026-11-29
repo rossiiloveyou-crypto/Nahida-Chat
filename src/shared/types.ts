@@ -224,14 +224,11 @@ export interface BridgeSettings {
 /** 主题模式：light 浅色 / dark 深色 / system 跟随系统 */
 export type ThemeMode = 'light' | 'dark' | 'system'
 
-/**
- * 外观设置。
- *
- * 为什么只有 theme 一个字段：字号是独立能力（另一套令牌 + 另一套判据），
- * 混进来会让本次出图验收无法归因，见 PHASE-1 §一 非目标。
- */
+/** 外观偏好；可选布局字段在老配置中缺省时使用出厂值。 */
 export interface AppearanceSettings {
   theme: ThemeMode
+  /** 侧栏故事区域占两段可用高度的比例，范围 0.25–0.75，默认 0.45。 */
+  storiesRatio?: number
 }
 
 /** 故事原文召回独立参数；N 按轮计数，不复用事实记忆开关。 */

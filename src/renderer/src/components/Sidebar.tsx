@@ -9,8 +9,10 @@ import { usePromptLibrary } from '../features/settings/usePromptLibrary'
 import { WorkspaceSection } from '../features/workspace/WorkspaceSection'
 import { ImportDialog } from '../features/transfer/ImportDialog'
 import { useWorkspaces } from '../features/workspace/useWorkspaces'
+import { SidebarDivider } from './SidebarDivider'
+import { useSplitPane } from './useSplitPane'
 
-export function Sidebar() {
+export function Sidebar({ onClose }: { onClose?: (after?: () => void) => void }) {
   const navigate = useNavigate()
   const sessions = useChatStore((s) => s.sessions)
   const activeId = useChatStore((s) => s.activeId)
@@ -43,6 +45,7 @@ export function Sidebar() {
   const openStory = useStoryStore((s) => s.openStory)
   const { library } = usePromptLibrary()
   const [importOpen, setImportOpen] = useState(false)
+  const split = useSplitPane()
 
   useEffect(() => {
     void refreshStories()
@@ -50,16 +53,20 @@ export function Sidebar() {
 
   const handleSelect = (id: string): void => {
     select(id)
-    navigate('/chat')
+    if (onClose) onClose()
+    else navigate('/chat')
   }
 
   const handleCreate = (): void => {
     void createSession({ workspaceId: activeWorkspace?.id ?? null })
-    navigate('/chat')
+    if (onClose) onClose()
+    else navigate('/chat')
   }
 
   return (
-    <aside className="sidebar" data-ui-region="A 会话侧栏">
+    <aside id="chat-sidebar" className="sidebar" data-ui-region="A 会话侧栏" aria-label="会话列表">
+      {onClose && <button className="phone-drawer-close" type="button" aria-label="关闭会话列表"
+        data-ui-target="关闭会话列表" onClick={() => onClose()}>×</button>}
       {/* 侧栏顶部不再放品牌头像（用户 2026-11-02 指令：删掉）。
           头像只用消息列表里的那一处，避免同一枚素材在窄侧栏里被压成 34px 糊成色块。 */}
       <div className="sidebar__brand">
@@ -76,62 +83,68 @@ export function Sidebar() {
       {/* 工作区是 Agent 模式的专属概念（P6 G2）：Chat 模式下整段不渲染 */}
       {activeMode === 'agent' && <WorkspaceSection />}
 
-      <div className="sidebar__section-title sidebar__section-title--inset">
-        最近
-        {activeMode === 'agent' && activeWorkspace && (
-          <span className="sidebar__section-scope">{activeWorkspace.name}</span>
-        )}
-      </div>
-      <nav className="session-list" data-ui-target="会话列表">
-        {visibleSessions.length === 0 && <p className="session-list__empty">还没有对话</p>}
-        {visibleSessions.map((session) => (
-          <div
-            key={session.id}
-            className={'session-item sel-frame--stitch' + (session.id === activeId ? ' is-active' : '')}
-          >
-            <button className="session-item__main" onClick={() => handleSelect(session.id)} title={session.title}>
-              <span className="session-item__title">{session.title}</span>
-              <span className="session-item__meta">{session.messages.length} 条</span>
-            </button>
-            <button
-              className="session-item__delete"
-              aria-label="删除对话"
-              onClick={() => void removeSession(session.id)}
-            >
-              ×
-            </button>
+      <div className="sidebar__split" ref={split.containerRef} style={split.style}>
+        <section className="sidebar__pane sidebar__pane--recent" id="sidebar-recent-pane" aria-label="最近对话">
+          <div className="sidebar__section-title sidebar__section-title--inset">
+            最近
+            {activeMode === 'agent' && activeWorkspace && (
+              <span className="sidebar__section-scope">{activeWorkspace.name}</span>
+            )}
           </div>
-        ))}
-      </nav>
-
-      <div className="sidebar__section-title sidebar__section-title--inset" data-ui-region="B 故事分区">
-        故事
+          <nav className="session-list" data-ui-target="会话列表">
+            {visibleSessions.length === 0 && <p className="session-list__empty">还没有对话</p>}
+            {visibleSessions.map((session) => (
+              <div
+                key={session.id}
+                className={'session-item sel-frame--stitch' + (session.id === activeId ? ' is-active' : '')}
+              >
+                <button className="session-item__main" onClick={() => handleSelect(session.id)} title={session.title}>
+                  <span className="session-item__title">{session.title}</span>
+                  <span className="session-item__meta">{session.messages.length} 条</span>
+                </button>
+                <button
+                  className="session-item__delete"
+                  aria-label="删除对话"
+                  onClick={() => void removeSession(session.id)}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </nav>
+        </section>
+        <SidebarDivider {...split.dividerProps} />
+        <section className="sidebar__pane sidebar__pane--stories" id="sidebar-stories-pane" aria-label="故事">
+          <div className="sidebar__section-title sidebar__section-title--inset" data-ui-region="B 故事分区">
+            故事
+          </div>
+          <div className="story-list" data-ui-target="故事列表">
+            {stories.length === 0 && <p className="session-list__empty">还没有故事区</p>}
+            {stories.map((story) => (
+              <StoryCard
+                key={story.storyId}
+                story={story}
+                active={story.storyId === currentStoryId}
+                characterName={
+                  library?.characters.find((item) => item.id === story.characterId)?.name ?? story.characterId
+                }
+                onOpen={(storyId) => {
+                  void openStory(storyId)
+                  if (onClose) onClose()
+                  else navigate('/chat')
+                }}
+              />
+            ))}
+          </div>
+        </section>
       </div>
-      <div className="story-list" data-ui-target="故事列表">
-        {stories.length === 0 && <p className="session-list__empty">还没有故事区</p>}
-        {stories.map((story) => (
-          <StoryCard
-            key={story.storyId}
-            story={story}
-            active={story.storyId === currentStoryId}
-            characterName={
-              library?.characters.find((item) => item.id === story.characterId)?.name ?? story.characterId
-            }
-            onOpen={(storyId) => {
-              void openStory(storyId)
-              navigate('/chat')
-            }}
-          />
-        ))}
-      </div>
-
-      {/* 纯装饰：日间浅色叶纹、夜间星尘，靠主题选择器换图（P2 §4.7） */}
-      <div className="sidebar__ornament" aria-hidden="true" />
 
       <div className="sidebar__footer" data-ui-target="设置入口">
+        {split.error && <p role="alert">分栏比例保存失败：{split.error}</p>}
         <button type="button" data-ui-target="导入对话" onClick={() => setImportOpen(true)}>导入对话</button>
         <NavLink
           to="/settings/models"
+          onClick={onClose ? (event) => { event.preventDefault(); onClose(() => navigate('/settings/models')) } : undefined}
           className={({ isActive }) =>
             'settings-entry sel-frame--stitch' + (isActive ? ' is-active' : '')
           }

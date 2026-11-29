@@ -125,6 +125,65 @@ select {
   padding: 10px 10px 8px;
 }
 
+/* P4.3: only the two list bodies scroll; fixed headings and footer stay reachable. */
+#chat-sidebar {
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+#chat-sidebar > .sidebar__brand,
+#chat-sidebar > .sidebar__new,
+#chat-sidebar > .workspace-section,
+#chat-sidebar > .sidebar__footer { flex-shrink: 0; }
+.sidebar__split {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(224px, 0.55fr) auto minmax(132px, 0.45fr);
+}
+.sidebar__pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  gap: 8px;
+}
+.sidebar__pane--recent { min-height: 224px; }
+.sidebar__pane--stories { min-height: 132px; }
+.sidebar__pane > .sidebar__section-title { flex: 0 0 auto; }
+.sidebar__pane > .session-list,
+.sidebar__pane > .story-list {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sidebar__pane .session-item,
+.sidebar__pane .story-card { flex-shrink: 0; }
+.sidebar-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  min-width: 0;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  border-radius: var(--nc-radius-sm);
+}
+.sidebar-divider > span {
+  width: 36px;
+  height: 3px;
+  border-radius: var(--nc-radius-sm);
+  background: var(--nc-border);
+  pointer-events: none;
+}
+.sidebar-divider:hover > span,
+.sidebar-divider.is-dragging > span { background: var(--nc-accent-strong); }
+.sidebar-divider:focus-visible { outline: 2px solid var(--nc-accent-strong); outline-offset: -2px; }
+.sidebar__split:has(.sidebar-divider.is-dragging) { user-select: none; }
+
 /* 侧栏顶部：只有文字，没有头像。
    用户 2026-11-02 指令：侧栏头像删掉（原来 34px 的圆形素材在 236px 侧栏里
    被压成一团色块，细节全丢；头像统一只保留在消息列表里，那里可以给到 72px）。
@@ -5272,4 +5331,130 @@ input[type='range'] {
 .option-card__item:focus-visible { outline: 2px solid var(--nc-accent); outline-offset: 2px; }
 .option-card__item:disabled { opacity: .55; cursor: not-allowed; }
 .option-card__number { font-variant-numeric: tabular-nums; color: var(--nc-accent); }
+
+/* P4.2: CSS owns section-bar visibility; desktop layout stays unchanged. */
+.settings-section-bar { display: none; }
+
+/* P4: phone chat shell only. 720px must match useMobileChatLayout; tablets keep desktop layout. */
+@media (max-width: 720px) {
+  .app-shell {
+    position: fixed;
+    inset: var(--nc-phone-viewport-top, 0px) 0 auto;
+    width: 100%;
+    height: 100dvh;
+    height: var(--nc-phone-viewport-height, 100dvh);
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .app-shell .app-main { padding: 0; min-height: 0; }
+  .app-shell .app-main::before { content: none; }
+  .app-shell .chat-page { width: 100%; min-height: 0; border-radius: 0; }
+  .app-shell .chat-body { min-width: 0; position: relative; }
+  .app-shell .sidebar {
+    position: absolute;
+    z-index: 61;
+    inset: 0 auto 0 0;
+    width: min(320px, calc(100% - 52px));
+    height: 100%;
+    padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+    padding-left: max(12px, env(safe-area-inset-left));
+    gap: 8px;
+    background: var(--nc-canvas);
+    box-shadow: var(--nc-shadow-lg);
+    transform: translateX(-105%);
+    visibility: hidden;
+    transition: transform 180ms ease, visibility 180ms;
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+  .app-shell .sidebar-divider { height: var(--nc-touch-target); }
+  .app-shell[data-drawer='open'] .sidebar { transform: translateX(0); visibility: visible; }
+  .app-shell .sidebar--settings { display: none; }
+  .app-shell--settings .app-main { flex-direction: column; }
+  .settings-section-bar {
+    display: flex;
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 100%;
+    gap: 6px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  }
+  .settings-section-bar .settings-nav__item {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 12px;
+    white-space: nowrap;
+  }
+  .phone-drawer-backdrop {
+    position: absolute; inset: 0; z-index: 60;
+    background: var(--nc-phone-overlay); opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity 180ms ease, visibility 180ms;
+  }
+  .app-shell[data-drawer='open'] .phone-drawer-backdrop { opacity: 1; visibility: visible; pointer-events: auto; }
+  .phone-drawer-close { align-self: flex-end; flex-shrink: 0; font-size: 26px; line-height: 1; }
+  .phone-menu-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 var(--nc-touch-target); }
+  .app-shell .chat-header {
+    flex: 0 0 auto; gap: 8px;
+    padding: calc(8px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  }
+  .app-shell .chat-header > div:first-of-type { min-width: 0; flex: 1; }
+  .app-shell .chat-header__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-shell .chat-header__subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-shell .chat-header__chips { display: none; }
+  .app-shell .chat-header__actions { flex: 0 0 auto; }
+  .app-shell button, .app-shell [role='button'], .app-shell .settings-entry {
+    min-width: var(--nc-touch-target); min-height: var(--nc-touch-target); flex-shrink: 0;
+  }
+  .app-shell .session-item__main { flex-shrink: 1; min-width: 0; }
+  .app-shell .session-item__delete { width: 44px; opacity: 1; }
+  .app-shell .sidebar__new { flex: 0 0 auto; }
+  .app-shell .sidebar__brand { flex-shrink: 0; }
+  .app-shell .sidebar__ornament { flex: 0 0 auto; }
+  .app-shell .sidebar__footer { flex-shrink: 0; }
+  .app-shell .message-list { min-width: 0; padding: 16px 12px 10px; overscroll-behavior: contain; }
+  .app-shell .message-list__inner { width: 100%; min-width: 0; }
+  .app-shell .message { gap: 8px; min-width: 0; max-width: 100%; }
+  .app-shell .message__column { min-width: 0; max-width: calc(100% - 38px); }
+  .app-shell .avatar { width: 30px; height: 30px; flex-basis: 30px; border-radius: var(--nc-radius-sm); }
+  .app-shell .bubble { max-width: 100%; min-width: 0; padding: 10px 12px; overflow-wrap: anywhere; }
+  .app-shell .bubble__md { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+  .app-shell .bubble__md pre, .app-shell .bubble__md table { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+  .app-shell .bubble__md pre { white-space: pre; }
+  .app-shell .bubble__md img, .app-shell .bubble__md video { max-width: 100%; height: auto; }
+  .app-shell .message-toolbar { gap: 2px; }
+  .app-shell .message-action { width: 44px; height: 44px; }
+  .app-shell .composer {
+    flex: 0 0 auto; min-width: 0;
+    padding: 12px max(12px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .app-shell .composer__row { flex-wrap: wrap; gap: 6px; }
+  .app-shell .composer__mode { flex-basis: 100%; width: fit-content; }
+  .app-shell .composer__box { width: 100%; padding: 6px 6px 6px 12px; gap: 6px; }
+  .app-shell .composer__input { font-size: 16px; max-height: min(140px, 22dvh); }
+  .app-shell .composer__action { width: 44px; height: 44px; }
+  .app-shell .composer-bar { flex-wrap: wrap; justify-content: flex-start; gap: 4px; }
+  .app-shell .composer-bar__group { min-width: 0; max-width: 100%; }
+  .app-shell .composer-pick { max-width: 100%; padding: 6px 8px; }
+  .app-shell .composer-pick__text { max-width: min(120px, 28vw); }
+  .app-shell .composer-menu { position: fixed; left: 12px; right: 12px; bottom: calc(160px + env(safe-area-inset-bottom)); width: auto; min-width: 0; max-height: min(300px, 42dvh); }
+  .app-shell .composer__hint { min-width: 0; flex-wrap: wrap; gap: 2px 8px; overflow-wrap: anywhere; }
+  .app-shell .composer__count { margin-left: auto; }
+  .app-shell .error-bar, .app-shell .bridge-alert { min-width: 0; overflow-wrap: anywhere; }
+  .app-shell .empty-state { min-width: 0; min-height: 0; overflow-y: auto; padding: 12px; }
+  .app-shell .empty-state__emblem { top: 14%; width: min(150px, 42vw); }
+  .app-shell .mode-dock { margin-top: auto; margin-bottom: 16px; }
+  .app-shell .mode-switch { max-width: 100%; flex-wrap: wrap; justify-content: center; }
+  .app-shell .mode-switch__item { max-width: 100%; }
+  .app-shell .story-drawer { position: absolute; right: 0; top: 0; bottom: 0; width: min(320px, 100%); max-width: 100%; z-index: 10; background: var(--nc-surface); }
+}
+
+@media (max-width: 720px) and (prefers-reduced-motion: reduce) {
+  .app-shell .sidebar, .phone-drawer-backdrop { transition: none; }
+}
 

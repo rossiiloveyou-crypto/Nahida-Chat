@@ -59,6 +59,10 @@
     -apple-system, "Segoe UI", system-ui, sans-serif;
   --nc-font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
 
+  /* Phone query uses literal 720px in CSS and useMobileChatLayout (vars cannot select media). */
+  --nc-phone-breakpoint: 720px;
+  --nc-touch-target: 44px;
+  --nc-phone-overlay: rgba(0, 0, 0, 0.42);
   --nc-sidebar-width: 236px;
   --nc-content-gutter: 26px;
 

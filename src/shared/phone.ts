@@ -9,7 +9,10 @@ export interface PhoneDevice { id: string; name: string; createdAt: number; last
 export interface PhoneStatus {
   enabled: boolean
   port: number
+  /** Non-loopback IPv4 addresses for LAN access; an empty list is valid. */
   urls: string[]
+  /** Desktop self-test address, separate from LAN URLs; null while disabled. */
+  localUrl: string | null
   pairingCode: string | null
   expiresAt: number | null
   devices: PhoneDevice[]

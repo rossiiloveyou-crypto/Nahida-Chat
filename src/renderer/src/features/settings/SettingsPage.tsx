@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import type { AppInfo } from '@shared/types'
 import { SettingsSidebar } from './SettingsSidebar'
+import { SettingsSectionBar } from './SettingsSectionBar'
 import { MemorySection } from './sections/MemorySection'
 import { ModelSection } from './sections/ModelSection'
 import { PromptsSection } from './sections/PromptsSection'
@@ -11,6 +12,7 @@ import { QqSection } from './sections/QqSection'
 import { ChannelsSection } from './sections/ChannelsSection'
 import { BridgeSection } from './sections/BridgeSection'
 import { BackupPanel } from './sections/BackupPanel'
+import { PhoneSection } from './sections/PhoneSection'
 import { AboutSection, AppearanceSection } from './sections/MiscSections'
 import { isSettingsSectionId, type SettingsSectionId } from './nav'
 
@@ -49,6 +51,7 @@ export function SettingsPage() {
     <div className="app-shell app-shell--settings">
       <SettingsSidebar active={active} version={info ? info.version : '—'} />
       <main className="app-main">
+        <SettingsSectionBar active={active} />
         <section className="settings-page" data-ui-region="B 设置内容">
           <div
             className={
@@ -66,6 +69,7 @@ export function SettingsPage() {
             {active === 'tools' && <ToolsSection />}
             {active === 'bridge' && <BridgeSection />}
             {active === 'backup' && <BackupPanel />}
+            {active === 'phone' && <PhoneSection />}
             {active === 'appearance' && <AppearanceSection />}
             {active === 'about' && <AboutSection info={info} />}
           </div>

@@ -7,6 +7,7 @@ import {
   IconMemory,
   IconModels,
   IconPalette,
+  IconPhone,
   IconQq,
   IconStory,
   IconText,
@@ -25,6 +26,7 @@ export type SettingsSectionId =
   | 'backup'
   | 'appearance'
   | 'about'
+  | 'phone'
 
 export interface SettingsNavItem {
   id: SettingsSectionId
@@ -123,6 +125,13 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
     label: '关于',
     description: '版本与运行环境',
     icon: IconInfo,
+    group: '其他'
+  },
+  {
+    id: 'phone',
+    label: '手机连接',
+    description: '局域网访问与设备配对',
+    icon: IconPhone,
     group: '其他'
   }
 ]

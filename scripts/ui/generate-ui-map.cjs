@@ -271,6 +271,8 @@ const DEFAULT_VIEWS = [
   { hash: '/settings/bridge', name: 'settings-bridge-status', scrollY: 1200 },
   { hash: '/settings/appearance', name: 'settings-appearance' },
   { hash: '/settings/about', name: 'settings-about' },
+  { hash: '/settings/phone', name: 'settings-phone' },
+  { hash: '/settings/phone', name: 'settings-phone-lower', scrollY: 650 },
   { hash: '/chat', name: 'import-dialog', transferPreview: true, click: ['[data-ui-target="导入对话"]', '[data-ui-target="选择导入文件"]'] },
   { hash: '/chat', name: 'story-import-dialog', transferPreview: true, click: ['[data-ui-target="新建对话"]', '[data-ui-target="故事"]', '[data-ui-target="新建故事"]', '[data-ui-target="从对话导入"]'] },
   { hash: '/chat', name: 'export-dialog', click: '[data-ui-target="对话更多"]' },

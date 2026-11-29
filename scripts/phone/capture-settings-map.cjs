@@ -1,0 +1,5 @@
+const {app,BrowserWindow}=require('electron')
+app.disableHardwareAcceleration()
+app.commandLine.appendSwitch('force-device-scale-factor','1')
+app.on('browser-window-created',(_event,win)=>win.setMinimumSize(0,0))
+require('../ui/generate-ui-map.cjs')

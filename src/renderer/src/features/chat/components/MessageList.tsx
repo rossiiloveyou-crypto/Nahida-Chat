@@ -208,11 +208,22 @@ export function MessageList({
   }, [focusMessageId])
 
   useEffect(() => {
-    if (focusMessageId) return
+    if (focusMessageId || document.documentElement.dataset.phoneKeyboard === 'open') return
     const node = listRef.current
     // The zero-height end marker excludes bottom padding; use the scroll container's full range.
     if (node) node.scrollTop = node.scrollHeight
   }, [messages.length, tailLength])
+
+  useEffect(() => {
+    const settleViewport = () => {
+      if (!window.matchMedia('(max-width: 720px)').matches || focusMessageId ||
+          document.documentElement.dataset.phoneKeyboard === 'open') return
+      const node = listRef.current
+      if (node) node.scrollTop = node.scrollHeight
+    }
+    window.addEventListener('nc:mobile-viewport', settleViewport)
+    return () => window.removeEventListener('nc:mobile-viewport', settleViewport)
+  }, [focusMessageId])
 
   const saveEdit = useCallback(async (resend: boolean): Promise<boolean> => {
     if (!editor || saving || isStreaming || readOnly || !editor.draft.trim()) return false

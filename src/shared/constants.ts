@@ -33,7 +33,8 @@ export const THEME_DARK = {
 
 /** 外观设置的出厂值；老配置缺这一段时按它补齐 */
 export const DEFAULT_APPEARANCE = {
-  theme: 'light'
+  theme: 'light',
+  storiesRatio: 0.45
 } as const
 
 /**

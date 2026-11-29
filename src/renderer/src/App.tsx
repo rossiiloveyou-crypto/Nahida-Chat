@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { GridOverlay } from './components/GridOverlay'
 import { Sidebar } from './components/Sidebar'
+import { useMobileChatLayout } from './components/useMobileChatLayout'
 import { ChatPage } from './features/chat/ChatPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 
@@ -9,6 +10,20 @@ import { SettingsPage } from './features/settings/SettingsPage'
  * - /chat 使用对话外壳（左栏 = 会话列表）
  * - /settings/* 使用设置外壳（左栏 = 设置条目，由 SettingsPage 自己渲染）
  */
+function ChatShell() {
+  const { shellRef, mobile, drawerOpen, openDrawer, closeDrawer } = useMobileChatLayout()
+  return (
+    <div ref={shellRef} className="app-shell" data-drawer={mobile && drawerOpen ? 'open' : 'closed'}>
+      <Sidebar onClose={mobile ? closeDrawer : undefined} />
+      {mobile && <button className="phone-drawer-backdrop" type="button" aria-label="关闭会话列表"
+        tabIndex={-1} onClick={() => closeDrawer()} />}
+      <main className="app-main">
+        <ChatPage onOpenDrawer={mobile ? openDrawer : undefined} drawerOpen={drawerOpen} />
+      </main>
+    </div>
+  )
+}
+
 export default function App() {
   return (
     <>
@@ -16,12 +31,7 @@ export default function App() {
         <Route
           path="/chat"
           element={
-            <div className="app-shell">
-              <Sidebar />
-              <main className="app-main">
-                <ChatPage />
-              </main>
-            </div>
+            <ChatShell />
           }
         />
         <Route path="/settings" element={<SettingsPage />} />

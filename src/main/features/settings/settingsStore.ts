@@ -200,6 +200,10 @@ export class SettingsStore {
 
   save(patch: Partial<Settings>): Settings {
     const next: Settings = { ...this.get(), ...patch }
+    // 外观现在同时持有主题和分栏比例；单独保存任一项不得重置另一项。
+    if (patch.appearance !== undefined) {
+      next.appearance = { ...this.get().appearance, ...patch.appearance }
+    }
     // ── P2：chatTools 深合并（先读后并）──
     // 浅合并会让一次只传 { chatTools: { groupEnabled: false } } 时，
     // 把整个 chatTools 覆盖掉（用户之前勾的 enabled/tools 全丢）。
@@ -907,7 +911,10 @@ function normalizeAppearance(input: AppearanceSettings | undefined): AppearanceS
   const base = DEFAULT_APPEARANCE
   const theme = input?.theme
   return {
-    theme: theme === 'light' || theme === 'dark' || theme === 'system' ? theme : base.theme
+    theme: theme === 'light' || theme === 'dark' || theme === 'system' ? theme : base.theme,
+    storiesRatio: typeof input?.storiesRatio === 'number' && Number.isFinite(input.storiesRatio)
+      ? Math.min(0.75, Math.max(0.25, input.storiesRatio))
+      : base.storiesRatio
   }
 }
 

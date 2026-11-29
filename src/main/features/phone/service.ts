@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { networkInterfaces } from 'node:os'
+import { isIPv4 } from 'node:net'
 import { join } from 'node:path'
 import type { PhoneControl, PhoneSettings, PhoneStatus } from '@shared/phone'
 import { normalizePhoneSettings } from '@shared/phone'
@@ -40,11 +41,12 @@ export class PhoneService {
   }
   status(): PhoneStatus {
     const enabled = !!this.server?.port, port = this.server?.port ?? 0
-    const hosts = new Set(['127.0.0.1'])
+    const hosts = new Set<string>()
     for (const list of Object.values(networkInterfaces())) for (const address of list ?? []) {
-      if (address.family === 'IPv4' && !address.internal) hosts.add(address.address)
+      if (address.family === 'IPv4' && !address.internal && isIPv4(address.address) && !address.address.startsWith('127.')) hosts.add(address.address)
     }
     return { enabled, port, urls: enabled ? [...hosts].map(host => 'http://' + host + ':' + port + '/') : [],
+      localUrl: enabled ? 'http://127.0.0.1:' + port + '/' : null,
       ...(enabled ? this.tokens!.pairing() : { pairingCode: null, expiresAt: null }),
       devices: enabled ? this.tokens!.list() : [] }
   }

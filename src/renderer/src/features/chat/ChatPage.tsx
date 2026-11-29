@@ -20,7 +20,7 @@ import { ExportDialog } from '../transfer/ExportDialog'
 
 const MODE_LABEL: Record<ConversationMode, string> = { chat: 'Chat', agent: 'Agent', story: '故事' }
 
-export function ChatPage() {
+export function ChatPage({ onOpenDrawer, drawerOpen = false }: { onOpenDrawer?: () => void; drawerOpen?: boolean }) {
   const init = useChatStore((s) => s.init)
   const ready = useChatStore((s) => s.ready)
   const sessions = useChatStore((s) => s.sessions)
@@ -290,6 +290,12 @@ export function ChatPage() {
   return (
     <section className="chat-page">
       <header className="chat-header" data-ui-region="A 对话头部">
+        {onOpenDrawer && <button type="button" className="phone-menu-button" aria-label="打开会话列表"
+          aria-controls="chat-sidebar" aria-expanded={drawerOpen} data-ui-target="打开会话列表" onClick={onOpenDrawer}>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>}
         <div>
           <h2 className="chat-header__title">
             {active?.storyId && <span className="chat-header__badge">故事</span>}

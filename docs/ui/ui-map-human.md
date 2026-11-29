@@ -5,6 +5,37 @@
 
 ## 需求 → 位置 → 代码
 
+### 侧栏分栏（P4.3，2026-11-29；STOPPED_A07）
+
+- 共享侧栏新增「调整最近与故事比例」separator定位标注；位置和元素编号以本轮自动生成表为准。Sidebar.tsx包两pane，SidebarDivider.tsx提供ARIA/抓取区，useSplitPane.ts负责Pointer/键盘/持久化，global.css约束内部滚动。
+- 默认比例桌面4完整行、双列表滚动、鼠标拖动、新窗口读盘及边界通过；手机CDP视口设置超时，尚无本阶段390×844触摸图。
+- A-07严格正文像素红灯，保留AA/AB/BB原始证据，阶段STOPPED_A07。完整测试/构建通过和定位图通过不替代该门禁；详见task-手机连接/PHASE-4.3-完成报告.md。
+
+### 手机连接地址语义（P4.4，2026-11-29）
+
+- `settings-phone-address` 为桌面开启态：元素18「手机地址区」(x395/y286/720×333)，元素27「本机自测行」(x416/y530/678×68)，元素28自测地址、29复制。真实尺寸见坐标JSON；地址主列表仅局域网，自测行12px次要色（主列表14px）。
+- `PhoneSection.tsx` 消费 `PhoneStatus.urls/localUrl`；空局域网列表仍保留自测行及复制。真实隔离preload/HTTP/剪贴板与空态网格证据：`task-手机连接/baseline/p44-card.json`。
+- P4.4 A-01～A-04已过；A-05因并行侧栏改动引发JSDOM ResizeObserver缺失及验证期源码漂移保持未通过，原始退出码保留。历史视图沿用原坐标，未重新声称其他视图新鲜度。
+
+### 手机设置分区导航（P4.2，2026-11-29；验收暂停）
+
+- 实际HTTP/shim手机图与坐标：[PHONE_SETTINGS_MAP.md](./PHONE_SETTINGS_MAP.md)。390×844图顶端C区是横向分区条，模型配置首项约x12/y8/76×44；横滚后可达全部12项。对应SettingsSectionBar.tsx、SettingsPage.tsx及global.css手机断点。
+- 生产GridOverlay三张图与干净图、hash/controls/bounds及实际视口均已核对。docs/ui/phone-settings、phone-settings-390两轮尝试实际为888/882宽，不采作手机证据。
+- 12项触摸/深链/断点通过；桌面深色AA/BB负控不稳定、完整build被既有host进程占用，故P4.2仍STOPPED_A04_A06；不把功能通过写成阶段验收。
+
+### 手机连接卡片（P4.1，2026-11-29；A-06 暂停）
+
+- 新视图 settings-phone：设置内容 B 区；元素5为开关（x416 y175），元素8为配对码（x416 y465），元素10为换码（x416 y550），元素11为设备区。settings-phone-lower 的元素12为三步引导（x395 y661）。坐标均为本轮关闭态 1280×860 CSS px；开启后地址行数会改变下方位置。
+- 入口位于设置侧栏最末，导航需下滚；PhoneSection.tsx 消费现有 phone.status/control，未加通道或依赖。真实隔离配对、复制、换码、撤销及异常状态见 task-手机连接/baseline/p41-card.json；撤销先确认，换码会使所有既配对设备下线。
+- 两张图均通过 P4.9。既有设置视图侧栏出现像素与几何差异，A-06 保持 FAIL，P4.1 尚未验收；不会用正文无变化替代全帧判据。H-10 的真机项目仍待人验。
+
+### 手机窄屏骨架（手机连接 P4，2026-11-29）
+
+- 手机图与精确 CSS px 定位表见 [PHONE_MAP.md](PHONE_MAP.md)，包含 390×844、320×568、会话、空态和抽屉的干净图/网格图及 SHA-256。手机元素编号按各图 DOM 独立计算，禁止套用桌面旧编号。
+- 断点为 max-width:720px；打开会话列表/关闭会话列表控件由 `App.tsx`、`ChatPage.tsx`、`Sidebar.tsx` 和 `useMobileChatLayout.ts` 接线。抽屉使用原侧栏，返回先消费抽屉历史条目，背景 inert。
+- 输入框、角色/模型/工作区/权限选择器在手机宽度换行并保持至少 44×44；消息区、长 URL、代码、表格限宽。安全区与 visualViewport 兜底仅在窄屏生效。
+- 真机软键盘/地址栏/返回手势仍待 H-10；消息图片沿用既有 Markdown 净化契约，CSS-only 图片夹具不算端到端支持。功能面与设置页适配留待 P4.5。
+
 ### 摘要与渠道独立模型（桥接重构1 Q11，2026-11-28）
 
 - `settings-memory` 元素5/6（G7–R9）为总结模型档案/总结模型；`MemorySection.tsx` 通过 `useModelProfiles` 获取当前目录，通过既有设置保存摘要字段。未选档案时禁用模型，档案失效时展示回退提示。

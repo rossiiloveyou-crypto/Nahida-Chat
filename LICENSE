@@ -1,0 +1,131 @@
+Nahida Chat 源码可见非商业许可
+Nahida Chat Source-Available Non-Commercial License
+
+Version 1.0 · 2026-11-29
+
+Copyright (C) 2026 BEIKIA <2914636187@qq.com>
+Contact: nahidaily@qq.com
+Project: https://github.com/rossiiloveyou-crypto/Nahida-Chat
+
+本许可中英双语对照，两者不一致时以**中文**为准。
+This license is provided in Chinese and English. If they conflict, the Chinese text governs.
+
+--------------------------------------------------------------------
+
+## 一、定义 / Definitions
+
+1.1 **「本软件」** 指本仓库中的原创源代码、构建脚本、配置、文档与随附资源，包括其任何修改版本或衍生作品。
+    "The Software" means the original source code, build scripts, configuration, documentation and
+    accompanying resources in this repository, including any modified or derivative version.
+
+1.2 **「权利人」** 指上述版权持有人。
+    "Licensor" means the copyright holders named above.
+
+1.3 **「商业使用」** 指以直接或间接获取经济利益、商业优势为目的的任何使用，详见第三条。
+    "Commercial Use" means any use aimed at direct or indirect financial gain or commercial advantage,
+    as detailed in Section 3.
+
+1.4 **「分发」** 指以任何方式向第三方提供本软件或其副本，包括但不限于上传代码托管平台、
+    打包进安装程序、通过网盘或聊天工具传输、以及作为服务对外提供访问。
+
+## 二、授权 / Grant
+
+在遵守本许可全部条款的前提下，权利人授予你一项**全球范围、免费、非独占、不可转让、可撤回**的许可，允许你：
+
+2.1 **学习与研究**：阅读、分析、调试、教学演示；
+2.2 **个人非商业使用**：在自己的设备上安装、运行、配置；
+2.3 **修改**：为非商业目的修改源代码；
+2.4 **非商业分发**：以非商业目的分享原始或修改后的副本。
+
+上述每一项权利均以下列条件为前提：
+
+- 完整保留本许可文件、全部版权声明与归属声明，不得删除或篡改；
+- 分发修改版本时，须显著说明你做了修改，并注明原始来源；
+- 不得以任何方式暗示权利人认可、担保或背书你的使用或你的衍生作品。
+
+## 三、禁止的商业使用 / Prohibition on Commercial Use
+
+**严禁任何形式的商业使用。** 未经权利人事先书面授权，你不得（亦不得允许他人）：
+
+3.1 **销售与收费**：出售、出租、订阅收费、按次收费，或将其作为付费商品、付费服务、付费课程、
+    付费社群的组成部分或赠品；
+3.2 **网络服务**：将本软件（含其修改版）部署为可供第三方访问的在线服务、SaaS、托管服务、
+    API 服务、机器人服务或代运营服务，无论是否直接收费；
+3.3 **商业产品集成**：将本软件的全部或实质性部分嵌入、捆绑、链接到任何商业产品、商业硬件、
+    商业应用或商业分发渠道中；
+3.4 **组织内部生产使用**：在公司、机构、工作室或任何以营利为目的的组织内部，将其用于业务运营、
+    客户交付、外包项目、内部工具链或员工生产环境；
+3.5 **流量与广告变现**：以本软件或其衍生作品获取广告收入、赞助、打赏、平台分成、推广佣金，
+    或用于引流至任何商业产品；
+3.6 **为商业目的提供支持**：以本软件为基础提供付费技术支持、付费定制、付费部署或付费培训；
+3.7 **规避本许可**：通过改名、拆分模块、混淆代码、二次封装、重写部分组件等方式，规避本许可对
+    商业使用的限制。
+
+对「某一具体用法是否构成商业使用」存在疑问时，**请先来信确认**，不要自行推定。
+
+## 四、归属与署名 / Attribution
+
+4.1 本软件的一切权利、所有权与利益归权利人所有。你仅获得本许可明示授予的权利。
+4.2 任何副本、修改版本与衍生作品，均须保留原版权声明，并标明：
+
+    Nahida Chat — Copyright (C) 2026 BEIKIA <2914636187@qq.com>
+    本作品依「Nahida Chat 源码可见非商业许可」使用。
+
+4.3 不得使用权利人的名称、邮箱、项目名或标识为你的产品或服务作背书，除非事先获得书面许可。
+
+## 五、第三方组件 / Third-Party Components
+
+5.1 本软件包含或以依赖形式使用第三方组件（例如 `vendor/` 目录下的组件、`node_modules` 中的
+    依赖包）。这些组件**各自适用其原有许可**，本许可不改变、不覆盖、也不扩展其条款。
+5.2 本许可仅适用于权利人的原创部分。当本许可与某第三方组件许可冲突时，就该组件而言以**该组件
+    的许可**为准。
+5.3 若本软件中某文件自带许可声明，则该文件适用其自带声明。
+
+## 六、无担保 / No Warranty
+
+本软件按**「现状」**提供，不附带任何明示或默示的担保，包括但不限于对适销性、特定用途适用性、
+权利完整性及不侵权的担保。你自行承担使用本软件的全部风险，包括数据丢失、服务中断、模型输出
+不当、第三方平台封禁等后果。
+
+## 七、责任限制 / Limitation of Liability
+
+在任何情况下，权利人不对你或任何第三方承担任何直接、间接、偶然、特殊、惩罚性或后果性损害
+（包括利润损失、数据损失、商誉损失、替代服务成本），无论其基于合同、侵权或其他理论，即使已被告知
+此类损害的可能性。
+
+## 八、终止 / Termination
+
+8.1 你一旦违反本许可任何条款，本许可**立即自动终止**，无需另行通知。
+8.2 终止后，你须立即停止一切使用与分发，并销毁你所持有的全部副本与衍生作品。
+8.3 第 4、5、6、7、9 条在终止后继续有效。
+
+## 九、其他 / Miscellaneous
+
+9.1 本许可未明示授予的权利，均由权利人保留。
+9.2 本许可不构成任何形式的商业代理、合伙、合资或雇佣关系。
+9.3 若本许可某一条款被认定无效或不可执行，其余条款继续完全有效。
+9.4 权利人可随时发布本许可的新版本；新版本仅适用于其发布之后的使用。
+9.5 **商业授权洽谈**：如需商业使用，请以邮件联系权利人（2914636187@qq.com 或 nahidaily@qq.com），
+    另行取得书面商业许可。
+
+--------------------------------------------------------------------
+
+## English Summary (for reference only — the Chinese text governs)
+
+This software is **source-available, NOT open source**. You may read, study, modify and run it for
+personal, non-commercial and educational purposes, provided you keep this license and all copyright
+notices intact and clearly mark any modifications you distribute.
+
+**Any commercial use is strictly prohibited**, including but not limited to: selling or charging for the
+software; offering it as a hosted or SaaS service; bundling it into commercial products or hardware;
+using it for business operations inside any for-profit organization; monetizing it via ads, donations or
+platform revenue; providing paid support, customization or deployment based on it; and any attempt to
+circumvent these restrictions (renaming, splitting, obfuscating, re-wrapping).
+
+Third-party components (e.g. under `vendor/` or `node_modules`) remain under their own licenses, which
+this license does not modify or override.
+
+The software is provided "AS IS", without warranty of any kind, and the licensor accepts no liability.
+Any breach terminates this license automatically. For commercial licensing, contact the licensor by email.
+
+Copyright (C) 2026 BEIKIA · Contact / 联系：2914636187@qq.com · nahidaily@qq.com
