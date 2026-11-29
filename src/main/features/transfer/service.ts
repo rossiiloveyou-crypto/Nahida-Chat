@@ -12,7 +12,7 @@ import {
   type ParsedTransfer,
   type TransferResult
 } from '@shared/transfer'
-import type { ImportedFrom, Message } from '@shared/types'
+import type { ImportedFrom, Message, Session } from '@shared/types'
 import { chatService, INTERRUPTED_NOTICE } from '../chat/chatService'
 import { promptStore } from '../prompt/promptStore'
 import { settingsStore } from '../settings/settingsStore'
@@ -235,6 +235,83 @@ async function saveUnique(dir: string, stem: string, extension: string, text: st
   }
 }
 
+export interface ExportArtifacts {
+  files: { name: string; text: string; stem: string }[]
+  sessionCount: number
+  messageCount: number
+  warnings: string[]
+}
+
+export function validateExportRequest(request: ExportRequest): ExportRequest {
+  const valid = request?.scope === 'all' && validShape(request, ['format', 'scope'])
+    || request?.scope === 'current' && validShape(request, ['format', 'scope', 'sessionId']) && typeof request.sessionId === 'string'
+  if (!valid || (request.format !== 'nc' && request.format !== 'st')) throw new Error('导出请求无效')
+  return request.scope === 'all' ? { scope: 'all', format: request.format }
+    : { scope: 'current', format: request.format, sessionId: request.sessionId }
+}
+
+function selectExportSessions(request: ExportRequest): Session[] {
+  validateExportRequest(request)
+  const sessions = request.scope === 'all' ? chatService.listDesktopSessions()
+    : chatService.listSessions().filter((session) => session.id === request.sessionId && !isChannelSessionId(session.id))
+  if (!sessions.length) throw new Error('没有可导出的桌面会话')
+  return sessions
+}
+
+/** Same selection and serializers for desktop saves and HTTP downloads; no filesystem writes. */
+export function buildExportArtifacts(request: ExportRequest, maxBytes?: number, snapshot?: Session[]): ExportArtifacts {
+  const sessions = snapshot ?? selectExportSessions(request)
+  // Reject oversized inputs before serializers allocate their complete output. This counts
+  // existing strings only, without allocating a JSON copy or traversing unrelated stores.
+  if (maxBytes !== undefined) {
+    let bytes = 0
+    const count = (value: unknown): void => {
+      if (typeof value === 'string') {
+        bytes += Buffer.byteLength(value)
+        if (bytes > maxBytes) throw new Error('导出内容超过 64 MiB 上限，请缩小导出范围')
+        // JSON escaping can expand a short source beyond the limit (e.g. NUL).
+        for (let i = 0; i < value.length; i++) {
+          const code = value.charCodeAt(i)
+          if (code === 34 || code === 92 || code === 8 || code === 9 || code === 10 || code === 12 || code === 13) bytes++
+          else if (code < 32) bytes += 5
+          if (bytes > maxBytes) throw new Error('导出内容超过 64 MiB 上限，请缩小导出范围')
+        }
+      }
+      else if (Array.isArray(value)) { for (const item of value) count(item) }
+      else if (value && typeof value === 'object') { for (const item of Object.values(value)) count(item) }
+      if (bytes > maxBytes) throw new Error('导出内容超过 64 MiB 上限，请缩小导出范围')
+    }
+    count(request.format === 'nc' ? sessions : sessions.map(session => session.messages.map(message => message.content)))
+  }
+  const extension = request.format === 'nc' ? '.nc.json' : '.jsonl'
+  const files: ExportArtifacts['files'] = []
+  let narrationCount = 0, totalBytes = 0
+  const add = (stem: string, text: string): void => {
+    totalBytes += Buffer.byteLength(text)
+    if (maxBytes !== undefined && totalBytes > maxBytes) throw new Error('导出内容超过 64 MiB 上限，请缩小导出范围')
+    files.push({ name: uniqueFileName(stem, extension, []), stem, text })
+  }
+  if (request.format === 'nc') {
+    add(request.scope === 'all' ? 'Nahida Chat 对话备份' : sessions[0].title, serializeNc(sessions))
+  } else {
+    const configuredUserName = settingsStore.get().userName
+    const userName = (typeof configuredUserName === 'string' && configuredUserName.trim()) || 'User'
+    const characters = new Map(promptStore.library().characters.map(({ id, name }) => [id, name]))
+    for (const session of sessions) {
+      const { text, narrationCount: count } = serializeSt(session.messages, {
+        userName, characterName: characters.get(session.characterId) ?? session.characterId
+      })
+      narrationCount += count
+      add(session.title, text)
+    }
+  }
+  return {
+    files, sessionCount: sessions.length,
+    messageCount: sessions.reduce((count, session) => count + session.messages.length, 0),
+    warnings: narrationCount ? [narrationCount + ' 条旁白在酒馆侧会变成角色发言'] : []
+  }
+}
+
 export const transferService = {
   async pickImport(): Promise<ImportPreview | null> {
     if (picking || importing) throw new Error('正在处理另一个导入请求')
@@ -294,12 +371,7 @@ export const transferService = {
     const created: string[] = []
     let dir: string | undefined
     try {
-      const valid = request?.scope === 'all' && validShape(request, ['format', 'scope'])
-        || request?.scope === 'current' && validShape(request, ['format', 'scope', 'sessionId']) && typeof request.sessionId === 'string'
-      if (!valid || (request.format !== 'nc' && request.format !== 'st')) throw new Error('导出请求无效')
-      const sessions = request.scope === 'all' ? chatService.listDesktopSessions()
-        : chatService.listSessions().filter((session) => session.id === request.sessionId && !isChannelSessionId(session.id))
-      if (!sessions.length) throw new Error('没有可导出的桌面会话')
+      const sessions = selectExportSessions(request)
       const extension = request.format === 'nc' ? '.nc.json' : '.jsonl'
       const chosen = await dialog.showSaveDialog({
         title: request.format === 'st' && sessions.length > 1 ? '选择首个会话的保存位置（其余保存到同一目录）' : '导出对话',
@@ -309,25 +381,13 @@ export const transferService = {
       if (chosen.canceled || !chosen.filePath) return { ok: false, cancelled: true }
       dir = dirname(chosen.filePath)
       const stem = sourceTitle(chosen.filePath)
-      let narrationCount = 0
-      if (request.format === 'nc') {
-        created.push(await saveUnique(dir, stem, extension, serializeNc(sessions)))
-      } else {
-        const configuredUserName = settingsStore.get().userName
-        const userName = (typeof configuredUserName === 'string' && configuredUserName.trim()) || 'User'
-        const characters = new Map(promptStore.library().characters.map(({ id, name }) => [id, name]))
-        for (const [i, session] of sessions.entries()) {
-          const { text, narrationCount: count } = serializeSt(session.messages, {
-            userName, characterName: characters.get(session.characterId) ?? session.characterId
-          })
-          narrationCount += count
-          created.push(await saveUnique(dir, i ? session.title : stem, extension, text))
-        }
+      const artifacts = buildExportArtifacts(request, undefined, sessions)
+      for (const [i, file] of artifacts.files.entries()) {
+        created.push(await saveUnique(dir, i ? file.stem : stem, extension, file.text))
       }
       return {
-        ok: true, fileNames: created, sessionCount: sessions.length,
-        messageCount: sessions.reduce((count, session) => count + session.messages.length, 0),
-        warnings: narrationCount ? [narrationCount + ' 条旁白在酒馆侧会变成角色发言'] : []
+        ok: true, fileNames: created, sessionCount: artifacts.sessionCount,
+        messageCount: artifacts.messageCount, warnings: artifacts.warnings
       }
     } catch (error) {
       if (dir) await Promise.allSettled(created.map((name) => unlink(join(dir!, name))))

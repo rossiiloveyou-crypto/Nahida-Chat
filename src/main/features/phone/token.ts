@@ -2,6 +2,9 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { PhoneDevice, PhonePairResult, PhoneTicket } from '@shared/phone'
+import type { ExportRequest } from '@shared/transfer'
+
+type TicketPurpose = 'events' | 'export'
 
 interface DeviceRecord extends PhoneDevice { tokenHash: string }
 const hash = (value: string): Buffer => createHash('sha256').update(value).digest()
@@ -10,7 +13,7 @@ const safeEqual = (left: string, right: string): boolean => timingSafeEqual(hash
 /** Plain tokens exist only in the successful pair response; all durable records hold SHA-256. */
 export class PhoneTokenStore {
   private devices: DeviceRecord[]
-  private tickets = new Map<string, { deviceId: string; expiresAt: number }>()
+  private tickets = new Map<string, { deviceId: string; expiresAt: number; purpose: TicketPurpose; exportRequest?: ExportRequest }>()
   private invalidations = new Set<(deviceId?: string) => void>()
   private code: string | null = null
   private expiresAt = 0
@@ -79,21 +82,23 @@ export class PhoneTokenStore {
     const { tokenHash: _, ...device } = match
     return device
   }
-  issueTicket(deviceId: string): PhoneTicket {
+  issueTicket(deviceId: string, purpose: TicketPurpose = 'events', exportRequest?: ExportRequest): PhoneTicket {
     this.pruneTickets()
     if (!this.hasDevice(deviceId)) throw new Error('Unknown phone device')
-    const owned = [...this.tickets].filter(([, value]) => value.deviceId === deviceId)
+    const owned = [...this.tickets].filter(([, value]) => value.deviceId === deviceId && value.purpose === purpose)
     while (owned.length >= 4) this.tickets.delete(owned.shift()![0])
     const ticket = randomBytes(32).toString('hex'), expiresAt = this.now() + 60_000
-    this.tickets.set(hash(ticket).toString('hex'), { deviceId, expiresAt })
+    this.tickets.set(hash(ticket).toString('hex'), { deviceId, expiresAt, purpose, ...(exportRequest ? { exportRequest: { ...exportRequest } } : {}) })
     return { ticket, expiresAt }
   }
-  consumeTicket(ticket: string): PhoneDevice | null {
+  consumeTicket(ticket: string, purpose: TicketPurpose = 'events', deviceId?: string): (PhoneDevice & { exportRequest?: ExportRequest }) | null {
     this.pruneTickets()
     if (!/^[a-f0-9]{64}$/.test(ticket)) return null
     const key = hash(ticket).toString('hex'), entry = this.tickets.get(key)
+    if (!entry || entry.purpose !== purpose || (deviceId !== undefined && entry.deviceId !== deviceId)) return null
     this.tickets.delete(key)
-    return entry ? this.list().find(device => device.id === entry.deviceId) ?? null : null
+    const device = this.list().find(device => device.id === entry.deviceId)
+    return device ? { ...device, ...(entry.exportRequest ? { exportRequest: entry.exportRequest } : {}) } : null
   }
   private pruneTickets(): void {
     for (const [key, entry] of this.tickets) if (entry.expiresAt <= this.now()) this.tickets.delete(key)

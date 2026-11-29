@@ -2,6 +2,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Settings } from '@shared/types'
+import { MAX_TRANSFER_BYTES, type ExportRequest } from '@shared/transfer'
+import { buildExportArtifacts, validateExportRequest } from '../transfer/service'
+import { buildExportZip } from './zip'
 import { allowed, pending, special, denied } from './whitelist.generated'
 import { dispatch, phoneEventStub, registry } from './registry'
 import { PhoneTokenStore } from './token'
@@ -38,6 +41,7 @@ export class PhoneServer {
   private accepting = false
   private buckets = new Map<string, { until: number; count: number }>()
   private activeInvokes = 0
+  private exporting = false
   private removeInvalidation: (() => void) | undefined
   port = 0
   constructor(private readonly options: { rendererRoot: string; tokens: PhoneTokenStore; settings: () => Settings }) {}
@@ -113,19 +117,53 @@ export class PhoneServer {
     const rawPath = (request.url ?? '/').split('?')[0]
     const pair = rawPath === '/api/pair'
     const events = rawPath === '/api/events'
+    const download = rawPath === '/api/export'
     const bearer = request.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
     const device = pair ? null : bearer ? this.options.tokens.authenticate(bearer) : null
-    if (rawPath.startsWith('/api/') && !pair && !events && !device) { json(response, 401, { error: 'unauthorized' }); return }
+    if (rawPath.startsWith('/api/') && !pair && !events && !download && !device) { json(response, 401, { error: 'unauthorized' }); return }
     const origin = request.headers.origin
     if (origin && origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host) throw new HttpError(403, 'origin_forbidden')
     if (request.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'origin_forbidden')
     if (events) {
       if (request.method !== 'GET') throw new HttpError(405, 'method_not_allowed')
       const query = new URL(request.url!, 'http://localhost').searchParams
-      const admitted = query.getAll('ticket').length === 1 ? this.options.tokens.consumeTicket(query.get('ticket')!) : null
+      const admitted = query.getAll('ticket').length === 1 ? this.options.tokens.consumeTicket(query.get('ticket')!, 'events') : null
       if (!admitted) throw new HttpError(401, 'unauthorized')
       if (!this.rate('events:' + admitted.id, 120)) throw new HttpError(429, 'rate_limited')
       phoneSse.open(admitted.id, response); return
+    }
+    if (download) {
+      if (request.method !== 'GET') throw new HttpError(405, 'method_not_allowed')
+      const query = new URL(request.url!, 'http://localhost').searchParams
+      const admitted = query.getAll('ticket').length === 1
+        ? this.options.tokens.consumeTicket(query.get('ticket')!, 'export', device?.id) : null
+      if (!admitted?.exportRequest || (bearer && !device)) throw new HttpError(401, 'unauthorized')
+      if (!this.rate('export:' + admitted.id, 30)) throw new HttpError(429, 'rate_limited')
+      if (this.exporting) throw new HttpError(429, 'busy')
+      this.exporting = true
+      try {
+        let artifacts: ReturnType<typeof buildExportArtifacts>
+        try { artifacts = buildExportArtifacts(admitted.exportRequest, MAX_TRANSFER_BYTES) }
+        catch {
+          // Only fixed errors cross this boundary: serializer exceptions may contain data.
+          json(response, 400, { error: 'export_failed', reason: '导出内容无效、为空或超过 64 MiB 上限，请缩小范围后重试' }); return
+        }
+        if (!this.accepting || !this.options.tokens.hasDevice(admitted.id)) throw new HttpError(401, 'unauthorized')
+        const zip = admitted.exportRequest.scope === 'all' && admitted.exportRequest.format === 'st'
+        const bytes = zip ? buildExportZip(artifacts.files) : Buffer.from(artifacts.files[0].text, 'utf8')
+        const name = zip ? 'Nahida Chat 对话备份.zip' : artifacts.files[0].name
+        const type = zip ? 'application/zip' : admitted.exportRequest.format === 'nc' ? 'application/json' : 'application/x-ndjson'
+        response.writeHead(200, {
+          'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase()),
+          'Content-Type': type, 'Content-Length': bytes.length, 'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer'
+        })
+        // Keep the single-export lease until the socket finishes, bounding slow downloads.
+        await new Promise<void>(resolve => {
+          response.once('finish', resolve); response.once('close', resolve); response.end(bytes)
+        })
+      } finally { this.exporting = false }
+      return
     }
     if (!this.rate(pair ? 'pair:global' : device ? 'invoke:' + device.id : 'static:' + request.socket.remoteAddress, pair ? 30 : 240)) throw new HttpError(429, 'rate_limited')
     if (pair) {
@@ -134,6 +172,15 @@ export class PhoneServer {
       if (typeof input.code !== 'string' || !/^\d{6}$/.test(input.code) || (input.name !== undefined && typeof input.name !== 'string')) throw new HttpError(400, 'invalid_pair_request')
       const result = this.options.tokens.pair(input.code, input.name as string | undefined)
       json(response, result ? 200 : 401, result ?? { error: 'unauthorized' }); return
+    }
+    if (rawPath === '/api/export/ticket') {
+      if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
+      const input = await body(request)
+      let exportRequest: ExportRequest
+      try { exportRequest = validateExportRequest(input as ExportRequest) }
+      catch { json(response, 400, { error: 'invalid_export', reason: '导出范围、格式或会话标识无效' }); return }
+      if (!this.options.tokens.authenticate(bearer!)) throw new HttpError(401, 'unauthorized')
+      json(response, 200, this.options.tokens.issueTicket(device!.id, 'export', exportRequest)); return
     }
     if (rawPath === '/api/ticket') {
       if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')

@@ -1,0 +1,9 @@
+#!/usr/bin/env node
+/** pnpm test uses &&; run each remaining exact package script after its known story-ui stop. */
+import fs from 'node:fs';import path from 'node:path';import{spawn,execFileSync}from'node:child_process';import{fileURLToPath}from'node:url';import{createHash}from'node:crypto'
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..'),base=path.resolve(root,'../DOC/agent--ST桥接重构/task-手机连接/baseline'),pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')),chain=pkg.scripts.test.split(/\s*&&\s*/),start=chain.findIndex(c=>c==='pnpm run test:story-ui')+1
+if(start<=0)throw Error('Known stop missing from exact chain')
+const log=path.join(base,'p35-remaining-test.log'),receipt=path.join(base,'p35-remaining-test.json');for(const file of [log,receipt])if(fs.existsSync(file))fs.copyFileSync(file,file+'.attempt-'+Date.now(),fs.constants.COPYFILE_EXCL)
+const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;const fd=fs.openSync(log,'w'),commands=[]
+try{for(const command of chain.slice(start)){fs.writeSync(fd,'\n$ '+command+'\n');const started=new Date().toISOString(),child=spawn(command,{cwd:root,env,shell:true,stdio:['ignore',fd,fd]}),exit=await new Promise((done,fail)=>{child.once('error',fail);child.once('close',(code,signal)=>done({code,signal}))});commands.push({command,started,finished:new Date().toISOString(),...exit});console.log(JSON.stringify(commands.at(-1)))}}finally{fs.closeSync(fd)}
+const result={status:commands.every(c=>c.code===0)?'PASS':'FAIL',anchor:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),log:path.basename(log),logSha256:createHash('sha256').update(fs.readFileSync(log)).digest('hex'),coverage:'each unchanged command after test:story-ui in the exact pnpm test chain; excludes failing story-ui, which remains recorded in primary log',commands};fs.writeFileSync(receipt,JSON.stringify(result,null,2)+'\n');process.exitCode=result.status==='PASS'?0:1

@@ -1,11 +1,12 @@
 import type { NahidaApi } from '@shared/api'
+import type { ExportRequest } from '@shared/transfer'
 import { IPC } from '@shared/ipc'
 import { BRIDGE_IPC } from '@shared/bridge'
 import { PHONE_PUSH_CHANNELS } from '@shared/phone'
 
 declare global {
   interface Window {
-    __ncPhone?: { transport: 'http'; streaming: boolean }
+    __ncPhone?: { transport: 'http'; streaming: boolean; downloadExport: (request: ExportRequest) => Promise<void> }
   }
 }
 
@@ -193,7 +194,7 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
     transfer: {
       pickImport: () => invoke(IPC.transferPickImport),
       import: (request) => invoke(IPC.transferImport, request),
-      export: (request) => invoke(IPC.transferExport, request)
+      export: async () => { throw new PhoneUnsupportedError(IPC.transferExport, '请使用手机下载按钮保存对话') }
     },
     app: {
       info: () => invoke(IPC.appInfo)
@@ -359,6 +360,23 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
       openDir: () => invoke(IPC.observeOpenDir)
     }
   }
-  window.__ncPhone = { transport: 'http', streaming: true }
+  const downloadExport = async (request: ExportRequest): Promise<void> => {
+    const token = tokenStore.get()
+    if (!token) { invalidate(token); throw new PhoneUnauthorizedError() }
+    const response = await window.fetch('/api/export/ticket', {
+      method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify(request)
+    })
+    if (response.status === 401) { invalidate(token); throw new PhoneUnauthorizedError() }
+    if (response.status === 429) throw new PhoneRateLimitError(response.headers.get('Retry-After'))
+    const payload = await response.json() as { ticket?: string; reason?: string }
+    if (!response.ok) throw new PhoneHttpError(response.status, 'export_ticket_failed', payload.reason || '申请下载票据失败')
+    if (tokenStore.get() !== token) throw new PhoneUnauthorizedError()
+    if (!validToken(payload.ticket ?? null)) throw new Error('下载票据无效')
+    // Navigation delegates the response to the browser download manager; no Blob or storage.
+    window.location.assign('/api/export?ticket=' + encodeURIComponent(payload.ticket!))
+  }
+  window.__ncPhone = { transport: 'http', streaming: true, downloadExport }
   return api
 }
