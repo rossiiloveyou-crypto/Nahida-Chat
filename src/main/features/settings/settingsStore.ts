@@ -1,3 +1,4 @@
+import { normalizePhoneSettings } from '@shared/phone'
 import { app, safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -129,6 +130,7 @@ export function defaultSettings(): Settings {
     channelModelProfileId: null,
     channelModelId: null,
     appearance: { ...DEFAULT_APPEARANCE },
+    phone: normalizePhoneSettings(),
     bridge: { ...DEFAULT_BRIDGE_SETTINGS }
   }
 }
@@ -243,6 +245,7 @@ export class SettingsStore {
     next.channelModelId = optionalModelSelection(next.channelModelId)
     next.appearance = normalizeAppearance(next.appearance)
     next.bridge = normalizeBridge(next.bridge)
+    next.phone = normalizePhoneSettings(next.phone)
     // 档案是唯一真源：任何整体保存都要重新归一化并把镜像字段对齐
     normalizeProfiles(next)
     next.defaultCharacterId = ensureCharacter(next.defaultCharacterId)
@@ -451,6 +454,7 @@ export class SettingsStore {
         channelModelProfileId: optionalModelSelection(parsed.channelModelProfileId),
         channelModelId: optionalModelSelection(parsed.channelModelId),
         appearance: normalizeAppearance(parsed.appearance ?? base.appearance),
+        phone: normalizePhoneSettings(parsed.phone),
         bridge: normalizeBridge(parsed.bridge ?? base.bridge)
       }
       // 工作区清单的迁移：单工作区时代只有一个 workspaceDir，把它变成清单第一条，

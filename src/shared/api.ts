@@ -31,6 +31,7 @@ import type {
   WorkspaceCatalog,
   WorkspaceDraft
 } from './types'
+import type { PhoneControl, PhoneStatus } from './phone'
 import type { ImportPreview, ImportRequest, ExportRequest, TransferResult } from './transfer'
 import type { ToolApprovalReply, ToolDefinition } from './tools'
 import type { StRegexScript } from './regex'
@@ -160,6 +161,10 @@ type Unsubscribe = () => void
  * 渲染进程只能从这里拿能力，拿不到 Node / ipcRenderer 本体。
  */
 export interface NahidaApi {
+  phone: {
+    status: () => Promise<PhoneStatus>
+    control: (command: PhoneControl) => Promise<PhoneStatus>
+  }
   transfer: {
     pickImport: () => Promise<ImportPreview | null>
     import: (request: ImportRequest) => Promise<TransferResult>

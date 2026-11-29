@@ -1,5 +1,6 @@
 import { app, BrowserWindow, shell, session as electronSession } from 'electron'
 import { BRIDGE_DEFAULT_CONFIG } from '@shared/bridge'
+import { startPhoneService } from './features/phone/service'
 import { registerIpcHandlers } from './ipc'
 import { channelStore, migrateFromBindings } from './features/channels/store'
 import { startQqHost } from './features/qq/host'
@@ -72,6 +73,7 @@ if (!gotTheLock) {
     }
 
     registerIpcHandlers()
+    startPhoneService()
     createMainWindow()
 
     // QQ 协议运行时宿主（snowluma-host）。**必须在 whenReady 之后**：

@@ -1,0 +1,82 @@
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import type { PhoneDevice, PhonePairResult } from '@shared/phone'
+
+interface DeviceRecord extends PhoneDevice { tokenHash: string }
+const hash = (value: string): Buffer => createHash('sha256').update(value).digest()
+const safeEqual = (left: string, right: string): boolean => timingSafeEqual(hash(left), hash(right))
+
+/** Plain tokens exist only in the successful pair response; all durable records hold SHA-256. */
+export class PhoneTokenStore {
+  private devices: DeviceRecord[]
+  private code: string | null = null
+  private expiresAt = 0
+  private failures = 0
+  constructor(private readonly file: string, private readonly now: () => number = Date.now) {
+    this.devices = []
+    if (existsSync(file)) {
+      const records: unknown = JSON.parse(readFileSync(file, 'utf8'))
+      if (!Array.isArray(records) || records.some(item => !item ||
+          typeof item.id !== 'string' || typeof item.name !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(item.tokenHash) || !Number.isFinite(item.createdAt) || !Number.isFinite(item.lastSeenAt))) {
+        throw new Error('Invalid phone device store')
+      }
+      this.devices = records.map(({ id, name, tokenHash, createdAt, lastSeenAt }) => ({ id, name, tokenHash, createdAt, lastSeenAt }))
+    }
+  }
+  private persist(next: DeviceRecord[]): void {
+    mkdirSync(dirname(this.file), { recursive: true })
+    const temp = this.file + '.tmp'
+    writeFileSync(temp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 })
+    renameSync(temp, this.file)
+    this.devices = next
+  }
+  rotateCode(): void {
+    const previous = this.code
+    do { this.code = String(randomInt(0, 1_000_000)).padStart(6, '0') } while (this.code === previous)
+    this.expiresAt = this.now() + 5 * 60_000
+    this.failures = 0
+  }
+  pairing(): { pairingCode: string; expiresAt: number } {
+    if (!this.code || this.now() >= this.expiresAt) this.rotateCode()
+    return { pairingCode: this.code!, expiresAt: this.expiresAt }
+  }
+  clearCode(): void { this.code = null; this.expiresAt = 0; this.failures = 0 }
+  list(): PhoneDevice[] {
+    return this.devices.map(({ id, name, createdAt, lastSeenAt }) => ({ id, name, createdAt, lastSeenAt }))
+  }
+  pair(code: string, name = 'Phone'): PhonePairResult | null {
+    if (!this.code || this.now() >= this.expiresAt) { this.rotateCode(); return null }
+    if (!safeEqual(code, this.code)) {
+      if (++this.failures >= 5) this.rotateCode()
+      return null
+    }
+    if (this.devices.length >= 100) throw new Error('Phone device limit reached')
+    const token = randomBytes(32).toString('hex'), now = this.now()
+    const record: DeviceRecord = { id: randomUUID(), name: name.trim().slice(0, 80) || 'Phone', tokenHash: hash(token).toString('hex'), createdAt: now, lastSeenAt: now }
+    this.persist([...this.devices, record])
+    this.rotateCode()
+    const { tokenHash: _, ...device } = record
+    return { token, device }
+  }
+  authenticate(token: string): PhoneDevice | null {
+    if (!/^[a-f0-9]{64}$/.test(token)) return null
+    const digest = hash(token)
+    let match: DeviceRecord | undefined
+    for (const device of this.devices) {
+      if (timingSafeEqual(digest, Buffer.from(device.tokenHash, 'hex'))) match = device
+    }
+    if (!match) return null
+    const now = this.now()
+    if (now - match.lastSeenAt >= 60_000) {
+      const id = match.id
+      this.persist(this.devices.map(device => device.id === id ? { ...device, lastSeenAt: now } : device))
+      match = this.devices.find(device => device.id === id)!
+    }
+    const { tokenHash: _, ...device } = match
+    return device
+  }
+  revoke(id: string): void { this.persist(this.devices.filter(device => device.id !== id)) }
+  rotateTokens(): void { this.persist([]); this.rotateCode() }
+}

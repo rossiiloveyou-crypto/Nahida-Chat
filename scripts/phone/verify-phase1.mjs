@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+/** Capture the exact pnpm chain, compare per-suite baseline, and prove build freshness. */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { spawn, execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..')
+const base=path.resolve(root,'../DOC/agent--ST桥接重构/task-手机连接/baseline')
+const env={...process.env};delete env.ELECTRON_RUN_AS_NODE
+const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?walk(path.join(dir,entry.name)):[path.join(dir,entry.name)])
+const files=walk(path.join(root,'src'))
+const hashes=()=>Object.fromEntries(files.map(file=>[path.relative(root,file).replaceAll('\\','/'),createHash('sha256').update(fs.readFileSync(file)).digest('hex')]))
+const before=hashes(),commands=[]
+// Retain unsuccessful/moving-source attempts instead of overwriting their history.
+if(fs.existsSync(path.join(base,'p1-verification.json'))){
+ const tag=new Date().toISOString().replaceAll(':','').replaceAll('.','-')
+ for(const name of ['p1-verification.json','p1-typecheck.log','p1-full-test.log','p1-build.log']){const file=path.join(base,name);if(fs.existsSync(file))fs.copyFileSync(file,file+'.attempt-'+tag,fs.constants.COPYFILE_EXCL)}
+}
+for(const [id,command]of [['typecheck','pnpm typecheck'],['full-test','pnpm test'],['build','pnpm build']]){
+ const log=path.join(base,'p1-'+id+'.log'),fd=fs.openSync(log,'w'),started=new Date().toISOString()
+ const child=spawn(command,{cwd:root,env,shell:true,stdio:['ignore',fd,fd]})
+ const result=await new Promise((done,fail)=>{child.once('error',fail);child.once('close',(exit,signal)=>done({exit,signal}))});fs.closeSync(fd)
+ commands.push({command,started,finished:new Date().toISOString(),...result,log:path.basename(log)});console.log(JSON.stringify(commands.at(-1)))
+ if(result.exit!==0)break
+}
+function parseLog(text){
+ let active='unknown',index=0;const suites=[],failures=[]
+ for(const raw of text.replace(/\x1b\[[0-9;]*m/g,'').split(/\r?\n/)){
+  const command=raw.match(/(?:^\$ |^> |^\s*)(?:env\s+\S+\s+)?node\s+(scripts\/test\/\S+?\.mjs)\b/);if(command){active=command[1];index=0}
+  const summary=raw.trim().match(/(?:^|[：:]\s*)共\s*(\d+)\s*项\s*(?:[，,]\s*通过\s*(\d+)\s*项|通过)/)
+  if(summary){const total=Number(summary[1]),passed=Number(summary[2]??summary[1]);suites.push({id:active+'#'+(++index),total,passed});if(total!==passed)failures.push(active+': '+raw.trim())}
+  if(/^\s*(?:FAIL\b|✗|×|not ok\b)/.test(raw))failures.push(active+': '+raw.trim())
+ }return{suites,cases:suites.reduce((n,row)=>n+row.passed,0),failures}
+}
+const previous=parseLog(fs.readFileSync(path.join(base,'p0-full-test.log'),'utf8')),current=parseLog(fs.readFileSync(path.join(base,'p1-full-test.log'),'utf8'))
+const after=new Map(current.suites.map(row=>[row.id,row]))
+const differences=previous.suites.flatMap(row=>{const next=after.get(row.id);return !next||next.total<row.total||next.passed<row.passed?[{before:row,after:next??null}]:[]})
+const newFailures=current.failures.filter(row=>!previous.failures.includes(row))
+const built=['out/main/index.js','out/renderer/index.html'].map(file=>({file,exists:fs.existsSync(path.join(root,file)),mtime:fs.existsSync(path.join(root,file))?fs.statSync(path.join(root,file)).mtimeMs:0}))
+const newestSource=Math.max(...files.map(file=>fs.statSync(file).mtimeMs))
+const stable=JSON.stringify(before)===JSON.stringify(hashes())
+const pass=commands.length===3&&commands.every(row=>row.exit===0)&&previous.suites.length>0&&current.suites.length>=previous.suites.length&&current.cases>=previous.cases&&differences.length===0&&newFailures.length===0&&stable&&built.every(row=>row.exists&&row.mtime>=newestSource)
+const result={status:pass?'PASS':'FAIL',recorded:new Date().toISOString(),head:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),node:process.version,commands,comparison:{differences,newFailures,previous:{suites:previous.suites.length,cases:previous.cases},current:{suites:current.suites.length,cases:current.cases},suiteRows:current.suites},sourceStableDuringRun:stable,sourceHashes:before,build:{newestSource,artifacts:built},baselinePolicy:'BASELINE.txt remains the immutable P0 comparator; this receipt binds uncommitted P1 sources by hashes, not by HEAD alone.'}
+fs.writeFileSync(path.join(base,'p1-verification.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify({...result,sourceHashes:undefined,comparison:{...result.comparison,suiteRows:undefined}}));process.exitCode=pass?0:1

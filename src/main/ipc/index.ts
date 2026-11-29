@@ -1,3 +1,5 @@
+import { installPhoneRegistry } from '../features/phone/registry'
+import { registerPhoneIpcHandlers } from './phone'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { RequestReplyInput } from '@shared/api'
@@ -43,6 +45,8 @@ import { ensureOverrideFile, getOverride, saveOverride } from '../features/bridg
 
 /** 所有 IPC handler 在这里集中注册，渲染进程能做的事一目了然。 */
 export function registerIpcHandlers(): void {
+  installPhoneRegistry()
+  registerPhoneIpcHandlers()
   registerTransferIpcHandlers()
   ensureOverrideFile()
   promptStore.ensureUserRoot()

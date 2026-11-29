@@ -3,6 +3,8 @@
  * 禁止在业务代码里手写字符串频道名。
  */
 export const IPC = {
+  phoneStatus: 'phone:status',
+  phoneControl: 'phone:control',
   appInfo: 'app:info',
   transferPickImport: 'transfer:pick-import',
   transferImport: 'transfer:import',

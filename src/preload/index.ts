@@ -29,6 +29,10 @@ function readInitialTheme(): 'light' | 'dark' {
 
 const api: NahidaApi = {
   initialTheme: readInitialTheme(),
+  phone: {
+    status: () => ipcRenderer.invoke(IPC.phoneStatus),
+    control: (command) => ipcRenderer.invoke(IPC.phoneControl, command)
+  },
   transfer: {
     pickImport: () => ipcRenderer.invoke(IPC.transferPickImport),
     import: (request) => ipcRenderer.invoke(IPC.transferImport, request),

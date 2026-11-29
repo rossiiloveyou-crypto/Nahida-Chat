@@ -2,6 +2,7 @@
  * 主进程 / 预加载 / 渲染进程共用的数据契约。
  * 任何跨进程传递的结构都先在这里定义，避免三端各写一份。
  */
+import type { PhoneSettings } from './phone'
 import type { ChatToolsSettings, ToolApprovalTicket, ToolCallRecord } from './tools'
 
 /**
@@ -282,6 +283,8 @@ export interface StoryRecallConfig {
 }
 
 export interface Settings {
+  /** Desktop-controlled HTTP service; old settings default to disabled. */
+  phone?: PhoneSettings
   /** 酒馆导出的默认用户名，缺省使用 User。 */
   userName?: string
   /** 模型来源；mock = 本地离线回显，用于验证链路。始终镜像默认档案。 */
