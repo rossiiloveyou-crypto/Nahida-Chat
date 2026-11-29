@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { phoneSse } from '../features/phone/sse'
 import { autoEmbeddingBackfill, cancelEmbeddingBackfill, onEmbeddingProgress, startEmbeddingBackfill } from '../features/rag/embedPendings'
 import { IPC } from '@shared/ipc'
 import { storyRecallStatus } from '../features/story/recallStatus'
@@ -51,6 +52,7 @@ export function registerStoryIpcHandlers(): void {
     return startEmbeddingBackfill()
   })
   onEmbeddingProgress(state => {
+    phoneSse.publish(IPC.storyEmbeddingProgress, state)
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send(IPC.storyEmbeddingProgress, state)
     }

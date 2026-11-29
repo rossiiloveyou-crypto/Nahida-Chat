@@ -1,4 +1,6 @@
-/** Phone P1 wire contract. Desktop owns pairing and service control. */
+import { IPC } from './ipc'
+
+/** Phone wire contract. Desktop owns pairing and service control. */
 export interface PhoneSettings { enabled: boolean; port: number }
 export function normalizePhoneSettings(input?: Partial<PhoneSettings>): PhoneSettings {
   return { enabled: input?.enabled === true, port: Number.isInteger(input?.port) && input!.port! >= 1 && input!.port! <= 65526 ? input!.port! : 7843 }
@@ -20,3 +22,11 @@ export type PhoneControl =
 export interface PhonePairRequest { code: string; name?: string }
 export interface PhonePairResult { token: string; device: PhoneDevice }
 export interface PhoneInvokeRequest { channel: string; args?: unknown[] }
+export interface PhoneTicket { ticket: string; expiresAt: number }
+export const PHONE_CHAT_CHANNELS: readonly string[] = [
+  IPC.chatDelta, IPC.chatReasoning, IPC.chatTool, IPC.chatApproval, IPC.chatDone, IPC.chatError
+]
+export const PHONE_PUSH_CHANNELS: readonly string[] = [
+  ...PHONE_CHAT_CHANNELS, IPC.memoryModelProgress, IPC.storyEmbeddingProgress, IPC.qqEvent
+]
+export interface PhoneStreamEvent { channel: string; payload: unknown }

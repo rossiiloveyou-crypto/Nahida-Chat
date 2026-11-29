@@ -40,7 +40,7 @@ export function installPhoneRegistry(target: IpcMain = ipcMain): void {
   installedRemove = wrappedRemove
 }
 
-/** P1 has no push transport. P2 supplies a per-client WebContentsLike sender. */
+/** HTTP supplies its own fanout sender; desktop registration retains the original event. */
 export function phoneEventStub(sender: WebContentsLike = { isDestroyed: () => true, send: () => {} }): IpcMainInvokeEvent {
   return { sender } as IpcMainInvokeEvent
 }

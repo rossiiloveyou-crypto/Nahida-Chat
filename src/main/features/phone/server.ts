@@ -5,6 +5,8 @@ import type { Settings } from '@shared/types'
 import { allowed, pending, special, denied } from './whitelist.generated'
 import { dispatch, phoneEventStub, registry } from './registry'
 import { PhoneTokenStore } from './token'
+import { phoneSse } from './sse'
+import { createPhoneSender } from './fanout'
 import { protectPhoneInput, sanitizeResponse } from './sanitize'
 
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json; charset=utf-8' }
@@ -29,13 +31,14 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
   return value as Record<string, unknown>
 }
 
-/** P1 owns only HTTP request/response; a later phase supplies SSE. */
+/** Authenticated request/response and one-use SSE admission share device lifecycle. */
 export class PhoneServer {
   private server: Server | null = null
   private root = ''
   private accepting = false
   private buckets = new Map<string, { until: number; count: number }>()
   private activeInvokes = 0
+  private removeInvalidation: (() => void) | undefined
   port = 0
   constructor(private readonly options: { rendererRoot: string; tokens: PhoneTokenStore; settings: () => Settings }) {}
   private rate(key: string, max: number): boolean {
@@ -87,6 +90,7 @@ export class PhoneServer {
       }
       server.on('error', () => { this.accepting = false })
       this.server = server; this.port = candidate; this.accepting = true
+      this.removeInvalidation = this.options.tokens.onInvalidate(id => phoneSse.disconnect(id))
       this.options.tokens.pairing()
       return candidate
     }
@@ -94,6 +98,8 @@ export class PhoneServer {
   }
   async stop(): Promise<void> {
     this.accepting = false
+    phoneSse.disconnect(); this.options.tokens.clearTickets()
+    this.removeInvalidation?.(); this.removeInvalidation = undefined
     const server = this.server
     if (!server) return
     await new Promise<void>((done, fail) => {
@@ -106,12 +112,21 @@ export class PhoneServer {
     if (!this.accepting) throw new HttpError(503, 'disabled')
     const rawPath = (request.url ?? '/').split('?')[0]
     const pair = rawPath === '/api/pair'
+    const events = rawPath === '/api/events'
     const bearer = request.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
     const device = pair ? null : bearer ? this.options.tokens.authenticate(bearer) : null
-    if (rawPath.startsWith('/api/') && !pair && !device) { json(response, 401, { error: 'unauthorized' }); return }
+    if (rawPath.startsWith('/api/') && !pair && !events && !device) { json(response, 401, { error: 'unauthorized' }); return }
     const origin = request.headers.origin
     if (origin && origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host) throw new HttpError(403, 'origin_forbidden')
     if (request.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'origin_forbidden')
+    if (events) {
+      if (request.method !== 'GET') throw new HttpError(405, 'method_not_allowed')
+      const query = new URL(request.url!, 'http://localhost').searchParams
+      const admitted = query.getAll('ticket').length === 1 ? this.options.tokens.consumeTicket(query.get('ticket')!) : null
+      if (!admitted) throw new HttpError(401, 'unauthorized')
+      if (!this.rate('events:' + admitted.id, 120)) throw new HttpError(429, 'rate_limited')
+      phoneSse.open(admitted.id, response); return
+    }
     if (!this.rate(pair ? 'pair:global' : device ? 'invoke:' + device.id : 'static:' + request.socket.remoteAddress, pair ? 30 : 240)) throw new HttpError(429, 'rate_limited')
     if (pair) {
       if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
@@ -119,6 +134,10 @@ export class PhoneServer {
       if (typeof input.code !== 'string' || !/^\d{6}$/.test(input.code) || (input.name !== undefined && typeof input.name !== 'string')) throw new HttpError(400, 'invalid_pair_request')
       const result = this.options.tokens.pair(input.code, input.name as string | undefined)
       json(response, result ? 200 : 401, result ?? { error: 'unauthorized' }); return
+    }
+    if (rawPath === '/api/ticket') {
+      if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
+      json(response, 200, this.options.tokens.issueTicket(device!.id)); return
     }
     if (rawPath === '/api/invoke') {
       if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
@@ -131,7 +150,7 @@ export class PhoneServer {
       if (this.activeInvokes >= 16) throw new HttpError(429, 'busy')
       this.activeInvokes++
       try {
-        const result = await dispatch(channel, protectPhoneInput(channel, args, this.options.settings), phoneEventStub())
+        const result = await dispatch(channel, protectPhoneInput(channel, args, this.options.settings), phoneEventStub(createPhoneSender(() => this.accepting && this.options.tokens.hasDevice(device!.id))))
         if (!this.accepting || !this.options.tokens.authenticate(bearer!)) throw new HttpError(401, 'unauthorized')
         json(response, 200, sanitizeResponse(channel, result))
       } catch (error) {

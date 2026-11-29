@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { PhoneDevice, PhonePairResult } from '@shared/phone'
+import type { PhoneDevice, PhonePairResult, PhoneTicket } from '@shared/phone'
 
 interface DeviceRecord extends PhoneDevice { tokenHash: string }
 const hash = (value: string): Buffer => createHash('sha256').update(value).digest()
@@ -10,6 +10,8 @@ const safeEqual = (left: string, right: string): boolean => timingSafeEqual(hash
 /** Plain tokens exist only in the successful pair response; all durable records hold SHA-256. */
 export class PhoneTokenStore {
   private devices: DeviceRecord[]
+  private tickets = new Map<string, { deviceId: string; expiresAt: number }>()
+  private invalidations = new Set<(deviceId?: string) => void>()
   private code: string | null = null
   private expiresAt = 0
   private failures = 0
@@ -77,6 +79,38 @@ export class PhoneTokenStore {
     const { tokenHash: _, ...device } = match
     return device
   }
-  revoke(id: string): void { this.persist(this.devices.filter(device => device.id !== id)) }
-  rotateTokens(): void { this.persist([]); this.rotateCode() }
+  issueTicket(deviceId: string): PhoneTicket {
+    this.pruneTickets()
+    if (!this.hasDevice(deviceId)) throw new Error('Unknown phone device')
+    const owned = [...this.tickets].filter(([, value]) => value.deviceId === deviceId)
+    while (owned.length >= 4) this.tickets.delete(owned.shift()![0])
+    const ticket = randomBytes(32).toString('hex'), expiresAt = this.now() + 60_000
+    this.tickets.set(hash(ticket).toString('hex'), { deviceId, expiresAt })
+    return { ticket, expiresAt }
+  }
+  consumeTicket(ticket: string): PhoneDevice | null {
+    this.pruneTickets()
+    if (!/^[a-f0-9]{64}$/.test(ticket)) return null
+    const key = hash(ticket).toString('hex'), entry = this.tickets.get(key)
+    this.tickets.delete(key)
+    return entry ? this.list().find(device => device.id === entry.deviceId) ?? null : null
+  }
+  private pruneTickets(): void {
+    for (const [key, entry] of this.tickets) if (entry.expiresAt <= this.now()) this.tickets.delete(key)
+  }
+  hasDevice(id: string): boolean { return this.devices.some(device => device.id === id) }
+  onInvalidate(listener: (deviceId?: string) => void): () => void {
+    this.invalidations.add(listener)
+    return () => { this.invalidations.delete(listener) }
+  }
+  clearTickets(): void { this.tickets.clear() }
+  revoke(id: string): void {
+    this.persist(this.devices.filter(device => device.id !== id))
+    for (const [key, entry] of this.tickets) if (entry.deviceId === id) this.tickets.delete(key)
+    for (const listener of this.invalidations) listener(id)
+  }
+  rotateTokens(): void {
+    this.persist([]); this.clearTickets(); this.rotateCode()
+    for (const listener of this.invalidations) listener()
+  }
 }

@@ -1,6 +1,7 @@
 import type { NahidaApi } from '@shared/api'
 import { IPC } from '@shared/ipc'
 import { BRIDGE_IPC } from '@shared/bridge'
+import { PHONE_PUSH_CHANNELS } from '@shared/phone'
 
 declare global {
   interface Window {
@@ -60,14 +61,112 @@ export class PhoneRateLimitError extends PhoneHttpError {
 
 /** Explicit method-to-channel table, equivalent to preload including argument adapters. */
 export function createWebNahidaApi(onUnauthorized: () => void = () => {}): NahidaApi {
+  const listeners = new Map<string, Set<(payload: any) => void>>()
+  let source: EventSource | undefined
+  let connecting: Promise<void> | undefined
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let cancelOpen: (() => void) | undefined
+  let epoch = 0, failures = 0
+  const disconnect = (): void => {
+    epoch++
+    source?.close(); source = undefined
+    if (retry !== undefined) clearTimeout(retry)
+    retry = undefined
+    cancelOpen?.(); cancelOpen = undefined
+    connecting = undefined
+  }
+  const invalidate = (token: string | null): void => {
+    if (tokenStore.get() !== token) return
+    disconnect(); tokenStore.clear(); onUnauthorized()
+  }
+  const schedule = (): void => {
+    if (!listeners.size || retry !== undefined || !tokenStore.get()) return
+    const delay = Math.min(30_000, 1000 * 2 ** Math.min(failures++, 5))
+    retry = setTimeout(() => { retry = undefined; void connect().catch(() => {}) }, delay)
+  }
+  const connect = (): Promise<void> => {
+    if (source?.readyState === 1) return Promise.resolve()
+    if (connecting) return connecting
+    if (retry !== undefined) { clearTimeout(retry); retry = undefined }
+    const version = epoch, token = tokenStore.get()
+    const current = (): boolean => version === epoch && tokenStore.get() === token && listeners.size > 0
+    const task = (async (): Promise<void> => {
+      if (!token) { invalidate(token); throw new PhoneUnauthorizedError() }
+      const response = await window.fetch('/api/ticket', {
+        method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+        headers: { Authorization: 'Bearer ' + token }
+      })
+      if (!current()) return
+      if (response.status === 401 || response.status === 403) {
+        invalidate(token); throw new PhoneUnauthorizedError()
+      }
+      if (!response.ok) throw new PhoneHttpError(response.status, 'ticket_failed', '手机流式连接暂时中断')
+      const ticket = await response.json() as { ticket?: string }
+      if (!current()) return
+      if (typeof ticket.ticket !== 'string' || !/^[a-f0-9]{64}$/.test(ticket.ticket)) throw new Error('Invalid stream ticket')
+      await new Promise<void>((resolve, reject) => {
+        const events = new window.EventSource('/api/events?ticket=' + encodeURIComponent(ticket.ticket!))
+        source = events
+        let opened = false
+        const timer = setTimeout(() => fail(), 10_000)
+        const fail = (): void => {
+          clearTimeout(timer); events.close()
+          if (source === events) source = undefined
+          if (!opened) reject(new Error('Stream disconnected'))
+          if (current()) schedule()
+        }
+        cancelOpen = () => { clearTimeout(timer); events.close(); resolve() }
+        events.onopen = () => {
+          if (!current()) { events.close(); resolve(); return }
+          clearTimeout(timer); opened = true; failures = 0; cancelOpen = undefined; resolve()
+        }
+        events.onmessage = (event: MessageEvent<string>) => {
+          if (!current()) return
+          try {
+            const value: unknown = JSON.parse(event.data)
+            if (!value || typeof value !== 'object') return
+            const envelope = value as { channel?: unknown; payload?: unknown }
+            if (typeof envelope.channel !== 'string' || !PHONE_PUSH_CHANNELS.includes(envelope.channel)) return
+            for (const handler of [...(listeners.get(envelope.channel) ?? [])]) {
+              try { handler(envelope.payload) } catch { /* One subscriber cannot starve another. */ }
+            }
+          } catch { /* Ignore malformed frames, keeping the authenticated connection alive. */ }
+        }
+        // Native retry would reuse a spent ticket; every retry must mint a fresh one.
+        events.onerror = fail
+      })
+    })()
+    connecting = task
+    void task.finally(() => { if (connecting === task) connecting = undefined }).catch(() => {
+      if (current()) schedule()
+    })
+    return task
+  }
+  const subscribe = <T>(channel: string, handler: (payload: T) => void): (() => void) => {
+    let handlers = listeners.get(channel)
+    if (!handlers) { handlers = new Set(); listeners.set(channel, handlers) }
+    handlers.add(handler)
+    void connect().catch(() => {})
+    let removed = false
+    return () => {
+      if (removed) return
+      removed = true; handlers!.delete(handler)
+      if (!handlers!.size) listeners.delete(channel)
+      if (!listeners.size) disconnect()
+    }
+  }
+  window.addEventListener?.('pagehide', disconnect)
+  window.addEventListener?.('pageshow', () => { if (listeners.size) void connect().catch(() => {}) })
   async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
     const token = tokenStore.get()
     const unauthorized = (): never => {
       // A delayed old response must not invalidate a freshly paired device.
-      if (tokenStore.get() === token) { tokenStore.clear(); onUnauthorized() }
+      invalidate(token)
       throw new PhoneUnauthorizedError()
     }
     if (!token) return unauthorized()
+    // Await SSE admission before handlers can emit their first delta/progress.
+    if (listeners.size) await connect()
     const response = await window.fetch('/api/invoke', {
       method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
@@ -85,8 +184,6 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
     }
     return payload as T
   }
-  // P2 has no event transport. P3 replaces these nine placeholders.
-  const emptySubscription = (_handler: unknown): (() => void) => () => {}
   const api: NahidaApi = {
     initialTheme: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
     phone: {
@@ -154,7 +251,7 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
       recall: (query) => invoke(IPC.memoryRecall, query),
       openModelDir: () => invoke(IPC.memoryOpenModel),
       downloadModel: () => invoke(IPC.memoryDownloadModel),
-      onModelProgress: (handler: (progress: import("@shared/types").MemoryModelProgress) => void) => emptySubscription(handler),
+      onModelProgress: (handler: (progress: import("@shared/types").MemoryModelProgress) => void) => subscribe(IPC.memoryModelProgress, handler),
       users: () => invoke(IPC.memoryUsers),
       userDetail: (userId) => invoke(IPC.memoryUserDetail, userId),
       userEntries: (userId, personaId) => invoke(IPC.memoryUserEntries, userId, personaId),
@@ -189,12 +286,12 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
         invoke(IPC.chatResend, sessionId, messageId, content),
       deleteMessage: (sessionId, messageId) =>
         invoke(IPC.chatDeleteMessage, sessionId, messageId),
-      onDelta: (handler) => emptySubscription(handler),
-      onReasoning: (handler) => emptySubscription(handler),
-      onTool: (handler) => emptySubscription(handler),
-      onApproval: (handler) => emptySubscription(handler),
-      onDone: (handler) => emptySubscription(handler),
-      onError: (handler) => emptySubscription(handler)
+      onDelta: (handler) => subscribe(IPC.chatDelta, handler),
+      onReasoning: (handler) => subscribe(IPC.chatReasoning, handler),
+      onTool: (handler) => subscribe(IPC.chatTool, handler),
+      onApproval: (handler) => subscribe(IPC.chatApproval, handler),
+      onDone: (handler) => subscribe(IPC.chatDone, handler),
+      onError: (handler) => subscribe(IPC.chatError, handler)
     },
     qq: {
       status: () => invoke(IPC.qqStatus),
@@ -205,7 +302,7 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
       getSettings: () => invoke(IPC.qqSettingsGet),
       saveSettings: (patch) => invoke(IPC.qqSettingsSave, patch),
       logs: (limit) => invoke(IPC.qqLogs, limit),
-      onEvent: (handler) => emptySubscription(handler)
+      onEvent: (handler) => subscribe(IPC.qqEvent, handler)
     },
     channels: {
       config: () => invoke(IPC.channelsConfig),
@@ -222,7 +319,7 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
       recallStatus: () => invoke(IPC.storyRecallStatus),
       rebuildArchive: (storyId) => invoke(IPC.storyRebuildArchive, storyId),
       backfillEmbeddings: (cancel) => invoke(IPC.storyBackfillEmbeddings, cancel),
-      onEmbeddingProgress: (handler) => emptySubscription(handler),
+      onEmbeddingProgress: (handler) => subscribe(IPC.storyEmbeddingProgress, handler),
       list: () => invoke(IPC.storyList),
       create: (draft) => invoke(IPC.storyCreate, draft),
       get: (storyId) => invoke(IPC.storyGet, storyId),
@@ -262,6 +359,6 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
       openDir: () => invoke(IPC.observeOpenDir)
     }
   }
-  window.__ncPhone = { transport: 'http', streaming: false }
+  window.__ncPhone = { transport: 'http', streaming: true }
   return api
 }

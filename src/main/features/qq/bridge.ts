@@ -1,3 +1,4 @@
+import { phoneSse } from '../phone/sse'
 import { BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { IPC } from '@shared/ipc'
@@ -785,6 +786,7 @@ export function createQqBridge(deps: QqBridgeDeps): QqBridge {
 
 /** 广播到所有存活窗口。渲染层 store 对未知 sessionId 是空操作（E18），所以可以广广播。 */
 export function broadcastToWindows(channel: string, payload: unknown): void {
+  phoneSse.publish(channel, payload)
   for (const window of BrowserWindow.getAllWindows()) {
     if (window.isDestroyed()) continue
     window.webContents.send(channel, payload)
