@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -9,7 +10,7 @@ import { allowed, pending, special, denied } from './whitelist.generated'
 import { dispatch, phoneEventStub, registry } from './registry'
 import { PhoneTokenStore } from './token'
 import { phoneSse } from './sse'
-import { createPhoneSender } from './fanout'
+import { createFanoutSender } from './fanout'
 import { protectPhoneInput, sanitizeResponse } from './sanitize'
 
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json; charset=utf-8' }
@@ -119,15 +120,23 @@ export class PhoneServer {
     const events = rawPath === '/api/events'
     const download = rawPath === '/api/export'
     const bearer = request.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
-    const device = pair ? null : bearer ? this.options.tokens.authenticate(bearer) : null
-    if (rawPath.startsWith('/api/') && !pair && !events && !download && !device) { json(response, 401, { error: 'unauthorized' }); return }
+    const cookies = new Map((request.headers.cookie ?? '').split(';').map(value => { const index = value.indexOf('='); return [value.slice(0, index).trim(), value.slice(index + 1).trim()] }))
+    const credential = bearer ?? cookies.get('nc_phone')
+    const device = pair ? null : credential ? this.options.tokens.authenticate(credential) : null
     const origin = request.headers.origin
+    const site = request.headers['sec-fetch-site']
+    if (request.method === 'POST' && rawPath.startsWith('/api/') &&
+        (!origin || (origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host) ||
+         (site !== undefined && site !== 'same-origin' && site !== 'none'))) throw new HttpError(403, 'origin_forbidden')
+    if (rawPath.startsWith('/api/') && !pair && !events && !download && !device) { json(response, 401, { error: 'unauthorized' }); return }
     if (origin && origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host) throw new HttpError(403, 'origin_forbidden')
     if (request.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'origin_forbidden')
     if (events) {
       if (request.method !== 'GET') throw new HttpError(405, 'method_not_allowed')
       const query = new URL(request.url!, 'http://localhost').searchParams
-      const admitted = query.getAll('ticket').length === 1 ? this.options.tokens.consumeTicket(query.get('ticket')!, 'events') : null
+      const admitted = query.has('ticket')
+        ? query.getAll('ticket').length === 1 ? this.options.tokens.consumeTicket(query.get('ticket')!, 'events') : null
+        : device
       if (!admitted) throw new HttpError(401, 'unauthorized')
       if (!this.rate('events:' + admitted.id, 120)) throw new HttpError(429, 'rate_limited')
       phoneSse.open(admitted.id, response); return
@@ -170,8 +179,19 @@ export class PhoneServer {
       if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
       const input = await body(request)
       if (typeof input.code !== 'string' || !/^\d{6}$/.test(input.code) || (input.name !== undefined && typeof input.name !== 'string')) throw new HttpError(400, 'invalid_pair_request')
-      const result = this.options.tokens.pair(input.code, input.name as string | undefined)
+      const incomingKey = cookies.get('nc_phone_device')
+      const deviceKey = incomingKey && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(incomingKey) ? incomingKey : randomUUID()
+      const result = this.options.tokens.pair(input.code, input.name as string | undefined, deviceKey)
+      if (result) response.setHeader('Set-Cookie', [
+        `nc_phone=${result.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`,
+        `nc_phone_device=${deviceKey}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`
+      ])
       json(response, result ? 200 : 401, result ?? { error: 'unauthorized' }); return
+    }
+    if (rawPath === '/api/session') {
+      if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
+      response.setHeader('Set-Cookie', `nc_phone=${credential}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`)
+      json(response, 200, { ok: true }); return
     }
     if (rawPath === '/api/export/ticket') {
       if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
@@ -179,7 +199,7 @@ export class PhoneServer {
       let exportRequest: ExportRequest
       try { exportRequest = validateExportRequest(input as ExportRequest) }
       catch { json(response, 400, { error: 'invalid_export', reason: '导出范围、格式或会话标识无效' }); return }
-      if (!this.options.tokens.authenticate(bearer!)) throw new HttpError(401, 'unauthorized')
+      if (!this.options.tokens.authenticate(credential!)) throw new HttpError(401, 'unauthorized')
       json(response, 200, this.options.tokens.issueTicket(device!.id, 'export', exportRequest)); return
     }
     if (rawPath === '/api/ticket') {
@@ -193,12 +213,12 @@ export class PhoneServer {
       if (!allowed.has(channel)) {
         json(response, 403, { error: 'unsupported', reason: pending.get(channel) ?? special.get(channel) ?? denied.get(channel) ?? 'not-in-matrix: desktop-only or unknown channel' }); return
       }
-      if (!this.options.tokens.authenticate(bearer!)) throw new HttpError(401, 'unauthorized')
+      if (!this.options.tokens.authenticate(credential!)) throw new HttpError(401, 'unauthorized')
       if (this.activeInvokes >= 16) throw new HttpError(429, 'busy')
       this.activeInvokes++
       try {
-        const result = await dispatch(channel, protectPhoneInput(channel, args, this.options.settings), phoneEventStub(createPhoneSender(() => this.accepting && this.options.tokens.hasDevice(device!.id))))
-        if (!this.accepting || !this.options.tokens.authenticate(bearer!)) throw new HttpError(401, 'unauthorized')
+        const result = await dispatch(channel, protectPhoneInput(channel, args, this.options.settings), phoneEventStub(createFanoutSender(() => this.accepting && this.options.tokens.hasDevice(device!.id))))
+        if (!this.accepting || !this.options.tokens.authenticate(credential!)) throw new HttpError(401, 'unauthorized')
         json(response, 200, sanitizeResponse(channel, result))
       } catch (error) {
         if (error instanceof HttpError) throw error

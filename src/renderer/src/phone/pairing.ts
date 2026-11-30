@@ -1,5 +1,3 @@
-import { tokenStore } from './nahida-web'
-
 /** Pair before React mounts; no server text or business data is inserted here. */
 export function showPairingScreen(container: HTMLElement): void {
   container.replaceChildren()
@@ -60,14 +58,13 @@ export function showPairingScreen(container: HTMLElement): void {
     void (async () => {
       try {
         const response = await window.fetch('/api/pair', {
-          method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+          method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code: code.value, name: name.value.trim() })
         })
         if (!response.ok) throw new Error('pair_failed')
         const paired: unknown = await response.json()
         if (!paired || typeof paired !== 'object' || !('token' in paired) || typeof paired.token !== 'string') throw new Error('pair_failed')
-        tokenStore.set(paired.token)
         window.location.reload()
       } catch {
         error.textContent = '配对码无效或已过期'

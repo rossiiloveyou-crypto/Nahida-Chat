@@ -13,6 +13,7 @@
     "pnpm": "11.25.0"
   },
   "scripts": {
+    "test:phone-p46": "node scripts/test/phone-p46-sync.test.mjs && node scripts/phone/probe-auth-p46.mjs && node scripts/phone/probe-stream-p46.mjs && node scripts/phone/probe-export-p46.mjs && node scripts/phone/probe-browser-p46.mjs",
     "test:q9-embed-worker": "node scripts/test/q9-embed-worker.test.mjs",
     "test:q7-archive-latency": "node scripts/test/q7-archive-latency.test.mjs",
     "test:transfer-st-format": "node scripts/test/transfer-st-format.test.mjs",

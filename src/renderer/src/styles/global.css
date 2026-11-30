@@ -131,11 +131,23 @@ select {
   overflow: hidden;
   overscroll-behavior: contain;
 }
+@media (min-width: 721px) {
+  #chat-sidebar { position: relative; }
+}
+/* Keep the existing masked decoration out of flex allocation. */
+#chat-sidebar > .sidebar__ornament {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 60px;
+}
 #chat-sidebar > .sidebar__brand,
 #chat-sidebar > .sidebar__new,
 #chat-sidebar > .workspace-section,
 #chat-sidebar > .sidebar__footer { flex-shrink: 0; }
 .sidebar__split {
+  position: relative;
+  z-index: 1;
   flex: 1 1 0;
   min-height: 0;
   display: grid;
@@ -148,7 +160,7 @@ select {
   overflow: hidden;
   gap: 8px;
 }
-.sidebar__pane--recent { min-height: 224px; }
+.sidebar__pane--recent { min-height: var(--sidebar-recent-min, 224px); }
 .sidebar__pane--stories { min-height: 132px; }
 .sidebar__pane > .sidebar__section-title { flex: 0 0 auto; }
 .sidebar__pane > .session-list,
@@ -5399,6 +5411,13 @@ input[type='range'] {
   .app-shell[data-drawer='open'] .phone-drawer-backdrop { opacity: 1; visibility: visible; pointer-events: auto; }
   .phone-drawer-close { align-self: flex-end; flex-shrink: 0; font-size: 26px; line-height: 1; }
   .phone-menu-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 var(--nc-touch-target); }
+  /* P4.6: fixed-width metadata must not squeeze model names to one glyph. */
+  .app-shell .model-row { flex-wrap: wrap; }
+  .app-shell .model-row__pick { flex: 1 0 100%; }
+  .app-shell .model-row__pick code {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; overflow-wrap: normal;
+  }
   .app-shell .chat-header {
     flex: 0 0 auto; gap: 8px;
     padding: calc(8px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));

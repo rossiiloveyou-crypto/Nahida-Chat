@@ -13,28 +13,37 @@ declare global {
 const TOKEN_KEY = 'nc.phone.token'
 const validToken = (value: string | null): value is string => !!value && /^[a-f0-9]{64}$/.test(value)
 
-/** The only phone storage entry; business data remains on the host. */
+/** Legacy/hash credentials are transient, then exchanged for an HttpOnly cookie. */
+let transientToken: string | null = null
 export const tokenStore = {
-  get(): string | null {
-    const value = window.sessionStorage.getItem(TOKEN_KEY)
-    if (validToken(value)) return value
-    if (value !== null) window.sessionStorage.removeItem(TOKEN_KEY)
-    return null
-  },
+  get(): string | null { return transientToken },
   set(token: string): void {
     if (!validToken(token)) throw new Error('配对响应中的令牌无效')
-    window.sessionStorage.setItem(TOKEN_KEY, token)
+    transientToken = token
   },
-  clear(): void { window.sessionStorage.removeItem(TOKEN_KEY) },
+  clear(): void { transientToken = null; window.sessionStorage.removeItem(TOKEN_KEY) },
   consumeHash(): string | null {
+    const legacy = window.sessionStorage.getItem(TOKEN_KEY)
+    window.sessionStorage.removeItem(TOKEN_KEY)
+    if (validToken(legacy)) this.set(legacy)
     const params = new URLSearchParams(window.location.hash.slice(1))
     if (params.has('t')) {
       const token = params.get('t')
-      // Strip even malformed credentials before HashRouter or later requests run.
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
       if (validToken(token)) this.set(token)
     }
     return this.get()
+  },
+  async establishSession(): Promise<void> {
+    const token = this.get()
+    if (!token) return
+    const response = await window.fetch('/api/session', {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+      headers: token ? { Authorization: 'Bearer ' + token } : {}
+    })
+    this.clear()
+    if (response.status === 401) throw new PhoneUnauthorizedError()
+    if (!response.ok) throw new PhoneHttpError(response.status, 'session_failed', '手机连接认证失败')
   }
 }
 
@@ -68,6 +77,7 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
   let retry: ReturnType<typeof setTimeout> | undefined
   let cancelOpen: (() => void) | undefined
   let epoch = 0, failures = 0
+  let authorized = true
   const disconnect = (): void => {
     epoch++
     source?.close(); source = undefined
@@ -78,10 +88,10 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
   }
   const invalidate = (token: string | null): void => {
     if (tokenStore.get() !== token) return
-    disconnect(); tokenStore.clear(); onUnauthorized()
+    authorized = false; disconnect(); tokenStore.clear(); onUnauthorized()
   }
   const schedule = (): void => {
-    if (!listeners.size || retry !== undefined || !tokenStore.get()) return
+    if (!listeners.size || retry !== undefined || !authorized) return
     const delay = Math.min(30_000, 1000 * 2 ** Math.min(failures++, 5))
     retry = setTimeout(() => { retry = undefined; void connect().catch(() => {}) }, delay)
   }
@@ -92,10 +102,9 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
     const version = epoch, token = tokenStore.get()
     const current = (): boolean => version === epoch && tokenStore.get() === token && listeners.size > 0
     const task = (async (): Promise<void> => {
-      if (!token) { invalidate(token); throw new PhoneUnauthorizedError() }
       const response = await window.fetch('/api/ticket', {
-        method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
-        headers: { Authorization: 'Bearer ' + token }
+        method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+        headers: token ? { Authorization: 'Bearer ' + token } : {}
       })
       if (!current()) return
       if (response.status === 401 || response.status === 403) {
@@ -165,12 +174,12 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
       invalidate(token)
       throw new PhoneUnauthorizedError()
     }
-    if (!token) return unauthorized()
+    if (!authorized) return unauthorized()
     // Await SSE admission before handlers can emit their first delta/progress.
     if (listeners.size) await connect()
     const response = await window.fetch('/api/invoke', {
-      method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       body: JSON.stringify({ channel, args })
     })
     if (response.status === 401) return unauthorized()
@@ -362,10 +371,10 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
   }
   const downloadExport = async (request: ExportRequest): Promise<void> => {
     const token = tokenStore.get()
-    if (!token) { invalidate(token); throw new PhoneUnauthorizedError() }
+    if (!authorized) { invalidate(token); throw new PhoneUnauthorizedError() }
     const response = await window.fetch('/api/export/ticket', {
-      method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       body: JSON.stringify(request)
     })
     if (response.status === 401) { invalidate(token); throw new PhoneUnauthorizedError() }

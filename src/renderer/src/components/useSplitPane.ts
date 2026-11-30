@@ -16,6 +16,7 @@ export function useSplitPane() {
   const { settings, save, error } = useSettings()
   const containerRef = useRef<HTMLDivElement>(null)
   const [available, setAvailable] = useState(0)
+  const [recentMin, setRecentMin] = useState(RECENT_MIN)
   const [draft, setDraft] = useState<number | null>(null)
   const [dragging, setDragging] = useState(false)
   const drag = useRef<{ id: number; y: number; ratio: number; value: number; height: number } | null>(null)
@@ -30,6 +31,14 @@ export function useSplitPane() {
     const measure = (): void => {
       const divider = node.querySelector<HTMLElement>('.sidebar-divider')
       setAvailable(Math.max(0, node.clientHeight - (divider?.offsetHeight ?? 0)))
+      const pane = node.querySelector<HTMLElement>('#sidebar-recent-pane')
+      const list = pane?.querySelector<HTMLElement>('.session-list')
+      const rows = list?.querySelectorAll<HTMLElement>('.session-item')
+      if (pane && list && rows && rows.length >= 4) {
+        // Include the fixed heading, gaps, four complete rows and list padding.
+        const bottomPadding = parseFloat(getComputedStyle(list).paddingBottom) || 0
+        setRecentMin(Math.max(RECENT_MIN, Math.ceil(rows[3].getBoundingClientRect().bottom - pane.getBoundingClientRect().top + list.scrollTop + bottomPadding)))
+      }
     }
     measure()
     if (typeof ResizeObserver === 'undefined') {
@@ -37,8 +46,16 @@ export function useSplitPane() {
       return () => window.removeEventListener('resize', measure)
     }
     const observer = new ResizeObserver(measure)
-    observer.observe(node)
-    return () => observer.disconnect()
+    const observeRows = (): void => {
+      observer.disconnect()
+      observer.observe(node)
+      node.querySelectorAll('.session-item').forEach((row, index) => { if (index < 4) observer.observe(row) })
+      measure()
+    }
+    observeRows()
+    const mutation = new MutationObserver(observeRows)
+    mutation.observe(node, { childList: true, subtree: true })
+    return () => { observer.disconnect(); mutation.disconnect() }
   }, [])
 
   useEffect(() => {
@@ -47,8 +64,8 @@ export function useSplitPane() {
   }, [])
 
   const bounds = (height: number): [number, number] => {
-    if (height < RECENT_MIN + STORIES_MIN) return [0.25, 0.75]
-    return [Math.max(0.25, STORIES_MIN / height), Math.min(0.75, 1 - RECENT_MIN / height)]
+    if (height < recentMin + STORIES_MIN) return [0.25, 0.75]
+    return [Math.max(0.25, STORIES_MIN / height), Math.min(0.75, 1 - recentMin / height)]
   }
   const clamp = (value: number, height = available): number => {
     const [min, max] = bounds(height)
@@ -120,7 +137,7 @@ export function useSplitPane() {
   return {
     containerRef,
     error,
-    style: { gridTemplateRows: `minmax(224px, ${1 - ratio}fr) auto minmax(132px, ${ratio}fr)` } as CSSProperties,
+    style: { '--sidebar-recent-min': `${recentMin}px`, gridTemplateRows: `minmax(${recentMin}px, ${1 - ratio}fr) auto minmax(132px, ${ratio}fr)` } as CSSProperties,
     dividerProps: {
       ratio, min, max, dragging, disabled: !settings,
       onPointerDown, onPointerMove, onPointerUp,

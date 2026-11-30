@@ -42,13 +42,13 @@ if (window.nahida) {
   }
   window.nahida = createWebNahidaApi(returnToPairing)
   applyTheme(window.nahida.initialTheme)
-  if (!tokenStore.consumeHash()) returnToPairing()
-  else {
+  tokenStore.consumeHash()
+  {
     // A stale token must never mount a business shell.
-    void window.nahida.app.info().then(() => {
+    void tokenStore.establishSession().then(() => window.nahida.app.info()).then(() => {
       if (!pairing) mountApp()
     }).catch((error: unknown) => {
-      if (error instanceof PhoneUnauthorizedError) return
+      if (error instanceof PhoneUnauthorizedError) { returnToPairing(); return }
       mountPoint.replaceChildren()
       const message = document.createElement('p')
       message.textContent = '连接暂时中断，请重试。'

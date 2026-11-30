@@ -4,8 +4,8 @@ import type { WebContentsLike } from '../chat/sink'
 import { phoneSse, type PhoneSse } from './sse'
 
 const channels = new Set(PHONE_PUSH_CHANNELS)
-/** Only the HTTP path constructs this sender. Desktop IPC continues using its original sender. */
-export function createPhoneSender(active: () => boolean, sse: PhoneSse = phoneSse): WebContentsLike {
+/** One delivery path for both desktop IPC and HTTP: never send to the origin twice. */
+export function createFanoutSender(active: () => boolean, sse: PhoneSse = phoneSse): WebContentsLike {
   return {
     isDestroyed: () => !active(),
     send(channel, payload): void {

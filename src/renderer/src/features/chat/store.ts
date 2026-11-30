@@ -152,8 +152,12 @@ export function ownedByWindow(sessions: Session[], sessionId: string): boolean {
   return sessions.some((session) => session.id === sessionId)
 }
 
+function hasMessage(sessions: Session[], payload: { sessionId: string; messageId: string }): boolean {
+  return sessions.some(session => session.id === payload.sessionId && session.messages.some(message => message.id === payload.messageId))
+}
+
 export function reduceDelta(state: ChatBroadcastState, payload: ChatDelta): Partial<ChatBroadcastState> {
-  if (!ownedByWindow(state.sessions, payload.sessionId)) return state
+  if (!hasMessage(state.sessions, payload)) return state
   return {
     streamingId: payload.sessionId,
     sessions: mapSession(state.sessions, payload.sessionId, (session) => appendDelta(session, payload))
@@ -169,7 +173,7 @@ export function reduceReasoning(
   state: ChatBroadcastState,
   payload: ChatReasoning
 ): Partial<ChatBroadcastState> {
-  if (!ownedByWindow(state.sessions, payload.sessionId)) return state
+  if (!hasMessage(state.sessions, payload)) return state
   return {
     streamingId: payload.sessionId,
     sessions: mapSession(state.sessions, payload.sessionId, (session) =>
@@ -179,10 +183,10 @@ export function reduceReasoning(
 }
 
 export function reduceDone(state: ChatBroadcastState, payload: ChatDone): Partial<ChatBroadcastState> {
-  if (!ownedByWindow(state.sessions, payload.sessionId)) return state
+  if (!hasMessage(state.sessions, payload)) return state
   return {
-    streamingId: null,
-    approval: null,
+    streamingId: state.streamingId === payload.sessionId ? null : state.streamingId,
+    approval: state.approval?.sessionId === payload.sessionId ? null : state.approval,
     sessions: mapSession(state.sessions, payload.sessionId, (session) => ({
       ...session,
       messages: session.messages.map((message) =>
@@ -208,11 +212,11 @@ export function reduceDone(state: ChatBroadcastState, payload: ChatDone): Partia
 }
 
 export function reduceError(state: ChatBroadcastState, payload: ChatFailure): Partial<ChatBroadcastState> {
-  if (!ownedByWindow(state.sessions, payload.sessionId)) return state
+  if (!hasMessage(state.sessions, payload)) return state
   return {
-    streamingId: null,
-    approval: null,
-    error: payload.message,
+    streamingId: state.streamingId === payload.sessionId ? null : state.streamingId,
+    approval: state.approval?.sessionId === payload.sessionId ? null : state.approval,
+    error: state.streamingId && state.streamingId !== payload.sessionId ? state.error : payload.message,
     sessions: mapSession(state.sessions, payload.sessionId, (session) => ({
       ...session,
       messages: session.messages.map((message) =>
@@ -267,6 +271,57 @@ export function reduceApproval(state: ChatBroadcastState, ticket: ToolApprovalTi
   return { approval: ticket }
 }
 
+// Coalesce unknown terminal events, never delta fragments. Only the active session is refreshed.
+// listSessions is the existing read boundary; merge exactly one row, not the returned list.
+const terminalRefreshes = new Map<string, { ids: Set<string>; version: number; running: boolean; timer?: ReturnType<typeof setTimeout> }>()
+function refreshUnknownTerminal(payload: ChatDone | ChatFailure): void {
+  const state = useChatStore.getState()
+  if (state.activeId !== payload.sessionId || !ownedByWindow(state.sessions, payload.sessionId)) return
+  let entry = terminalRefreshes.get(payload.sessionId)
+  if (!entry) {
+    entry = { ids: new Set(), version: 0, running: false }
+    terminalRefreshes.set(payload.sessionId, entry)
+  }
+  if (entry.ids.has(payload.messageId)) return
+  entry.ids.add(payload.messageId)
+  entry.version++
+  const schedule = (): void => {
+    if (entry!.running) return
+    clearTimeout(entry!.timer)
+    entry!.timer = setTimeout(() => { void run() }, 40)
+  }
+  const run = async (): Promise<void> => {
+    const before = useChatStore.getState()
+    const baseline = before.sessions.find(session => session.id === payload.sessionId)
+    if (before.activeId !== payload.sessionId || !baseline) {
+      terminalRefreshes.delete(payload.sessionId)
+      return
+    }
+    const version = entry!.version
+    entry!.running = true
+    let invalidated = false
+    const unsubscribe = useChatStore.subscribe(current => {
+      if (current.activeId !== payload.sessionId || current.sessions.find(session => session.id === payload.sessionId) !== baseline) invalidated = true
+    })
+    try {
+      const sessions = await window.nahida.chat.listSessions()
+      const fresh = sessions.find(session => session.id === payload.sessionId)
+      if (fresh && !invalidated && version === entry!.version) {
+        useChatStore.setState(current => ({
+          sessions: mapSession(current.sessions, payload.sessionId, () => fresh)
+        }))
+      }
+    } catch { /* A failed background refresh must not overwrite local errors or messages. */ }
+    finally {
+      unsubscribe()
+      entry!.running = false
+      if (version !== entry!.version) schedule()
+      else terminalRefreshes.delete(payload.sessionId)
+    }
+  }
+  schedule()
+}
+
 export const useChatStore = create<ChatStore>()((set, get) => ({
   sessions: [],
   activeId: null,
@@ -303,11 +358,17 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
           window.nahida.chat.onApproval((ticket) => applyOrQueue(ticket.sessionId, () => set((state) => reduceApproval(state, ticket))))
 
           window.nahida.chat.onDone((payload: ChatDone) => {
-            applyOrQueue(payload.sessionId, () => set((state) => reduceDone(state, payload)))
+            applyOrQueue(payload.sessionId, () => {
+              if (!hasMessage(get().sessions, payload)) refreshUnknownTerminal(payload)
+              else set((state) => reduceDone(state, payload))
+            })
           })
 
           window.nahida.chat.onError((payload: ChatFailure) => {
-            applyOrQueue(payload.sessionId, () => set((state) => reduceError(state, payload)))
+            applyOrQueue(payload.sessionId, () => {
+              if (!hasMessage(get().sessions, payload)) refreshUnknownTerminal(payload)
+              else set((state) => reduceError(state, payload))
+            })
           })
         }
 
@@ -364,7 +425,8 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
   send: async (content) => {
     const sessionId = get().activeId
     const text = content.trim()
-    if (!sessionId || !text) return
+    if (!sessionId || !text || pendingResends.has(sessionId)) return
+    pendingResends.set(sessionId, [])
     set({ error: null, streamingId: sessionId })
     try {
       const result = await window.nahida.chat.send({ sessionId, content: text })
@@ -382,7 +444,9 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
           return { ...session, messages }
         })
       }))
+      flushResend(sessionId)
     } catch (error) {
+      dropResend(sessionId)
       const message = error instanceof Error ? error.message : String(error)
       set({ error: message, streamingId: null })
     }

@@ -1,6 +1,11 @@
 import { ipcMain } from 'electron'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import type { WebContentsLike } from '../chat/sink'
+import { IPC } from '@shared/ipc'
+import { createFanoutSender } from './fanout'
+
+// Only stream producers need a synthetic sender; other handlers need real Electron identity.
+const streamProducers = new Set<string>([IPC.chatSend, IPC.chatRequestReply, IPC.chatRetry, IPC.chatResend])
 
 type Listener = (event: IpcMainInvokeEvent, ...args: any[]) => any
 export const registry = new Map<string, Listener>()
@@ -8,7 +13,7 @@ let owner: IpcMain | undefined
 let installedHandle: IpcMain['handle'] | undefined
 let installedRemove: IpcMain['removeHandler'] | undefined
 
-/** Install before every registration. Preserve listener identity and Electron rejection semantics. */
+/** Install before every registration. Keep original dispatch listeners and Electron rejection semantics. */
 export function installPhoneRegistry(target: IpcMain = ipcMain): void {
   if (owner) {
     if (owner !== target || target.handle !== installedHandle || target.removeHandler !== installedRemove) {
@@ -19,7 +24,13 @@ export function installPhoneRegistry(target: IpcMain = ipcMain): void {
   const handle = target.handle
   const remove = target.removeHandler
   const wrapped: IpcMain['handle'] = (channel, listener) => {
-    handle.call(target, channel, listener)
+    handle.call(target, channel, streamProducers.has(channel) ? (event, ...args) => {
+      const sender = createFanoutSender(() => !event.sender.isDestroyed())
+      const fanoutEvent = new Proxy(event, {
+        get: (original, key) => key === 'sender' ? sender : Reflect.get(original, key, original)
+      })
+      return listener(fanoutEvent, ...args)
+    } : listener)
     registry.set(channel, listener)
   }
   const wrappedRemove: IpcMain['removeHandler'] = channel => {
@@ -40,7 +51,7 @@ export function installPhoneRegistry(target: IpcMain = ipcMain): void {
   installedRemove = wrappedRemove
 }
 
-/** HTTP supplies its own fanout sender; desktop registration retains the original event. */
+/** HTTP supplies the same fanout sender; dispatch retains the original listener to avoid double fanout. */
 export function phoneEventStub(sender: WebContentsLike = { isDestroyed: () => true, send: () => {} }): IpcMainInvokeEvent {
   return { sender } as IpcMainInvokeEvent
 }

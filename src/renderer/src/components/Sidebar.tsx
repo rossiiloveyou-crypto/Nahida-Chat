@@ -139,6 +139,7 @@ export function Sidebar({ onClose }: { onClose?: (after?: () => void) => void })
         </section>
       </div>
 
+      <div className="sidebar__ornament" aria-hidden="true" />
       <div className="sidebar__footer" data-ui-target="设置入口">
         {split.error && <p role="alert">分栏比例保存失败：{split.error}</p>}
         <button type="button" data-ui-target="导入对话" onClick={() => setImportOpen(true)}>导入对话</button>
