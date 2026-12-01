@@ -6,7 +6,9 @@ module.exports = {
   files: ['out/main/**', 'out/preload/**', 'out/renderer/**', 'package.json'],
   extraResources: [
     { from: 'out/snowluma-host', to: 'snowluma-host', filter: ['**/*'] },
-    { from: 'Prompt', to: 'prompt', filter: ['**/*.md'] },
+    // 🔴 私人物料不进安装包：`[NSFW]suqingyan` 是操作者自己的角色卡（未入 git、也不该分发）。
+    //    glob 里 `[` 是字符类，所以用 `*suqingyan*` 而不是字面方括号。
+    { from: 'Prompt', to: 'prompt', filter: ['**/*.md', '!characters/*suqingyan*/**'] },
     // 窗口/任务栏图标（exe 图标由 win.icon 决定，这里给运行期用）
     { from: 'build/icon.png', to: 'icon.png' }
   ],
