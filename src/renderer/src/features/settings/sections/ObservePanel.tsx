@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../../phone/usePhoneChannel'
 import { useState } from 'react'
 import type { ObserveConversation, ObserveRecord } from '@shared/observe'
 import { countObserveKinds } from '../observeFilter'
@@ -44,6 +46,7 @@ function outcomeLabel(record: ObserveRecord): string {
 }
 
 export function ObservePanel() {
+  const dirChannel = usePhoneChannel(IPC.observeOpenDir)
   const observe = useObserve()
   const [tailOf, setTailOf] = useState<ObserveConversation | null>(null)
   /**
@@ -154,10 +157,10 @@ export function ObservePanel() {
         <button type="button" className="btn-ghost" onClick={() => void observe.refresh()}>
           刷新
         </button>
-        <button
+        <button title={dirChannel.title}
           type="button"
           className="btn-ghost"
-          disabled={!total?.root}
+          disabled={!total?.root || dirChannel.disabled}
           onClick={() => {
             void observe.openDir().then((error) => {
               if (error) setNotice('打开目录失败：' + error)

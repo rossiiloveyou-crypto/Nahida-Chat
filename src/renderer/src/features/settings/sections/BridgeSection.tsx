@@ -1,3 +1,5 @@
+import { BRIDGE_IPC } from '@shared/bridge'
+import { usePhoneChannel } from '../../../phone/usePhoneChannel'
 /** 设置 · ST 桥接：开关仍存 Settings，运行配置与进程由主进程 host 管理。 */
 import { useCallback, useEffect, useState } from 'react'
 import type { BridgeFailureStep, BridgeHealth, BridgeOverrideState } from '@shared/bridge'
@@ -42,6 +44,7 @@ function bytes(value: number): string {
 }
 
 export function BridgeSection() {
+  const logChannel = usePhoneChannel(BRIDGE_IPC.openLog)
   const { settings, loading, saving, error, save } = useSettings()
   const [health, setHealth] = useState<BridgeHealth | null>(null)
   const [recall, setRecall] = useState<StoryRecallStatus | null>(null)
@@ -137,7 +140,9 @@ export function BridgeSection() {
   }
 
   const runAction = async (action: Action): Promise<void> => {
+    if (action === 'stopSt' && !window.confirm('停止 ST 将中断正在进行的桥接生成。确认停止？')) return
     if (action === 'openLog') {
+      if (logChannel.disabled) return
       try { await window.nahida.bridge.openLog(); await refresh() }
       catch (cause) { setActionError(cause instanceof Error ? cause.message : String(cause)) }
       return
@@ -256,7 +261,7 @@ export function BridgeSection() {
               disabled={pending === 'stopSt' || (!health?.stRunning && !health?.busy && pending !== 'openSt')} onClick={() => void runAction('stopSt')}>
               {pending === 'stopSt' ? '正在停止…' : '停止 ST'}
             </button>
-            <button type="button" className="theme-option sel-frame--stitch" data-ui-target="打开日志"
+            <button type="button" className="theme-option sel-frame--stitch" data-ui-target="打开日志" disabled={logChannel.disabled} title={logChannel.title}
               onClick={() => void runAction('openLog')}>
               打开日志
             </button>

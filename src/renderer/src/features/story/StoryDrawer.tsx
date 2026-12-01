@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../phone/usePhoneChannel'
 import { useEffect, useRef, useState } from 'react'
 import type { StoryBranchItem } from '@shared/story'
 import { useChatStore } from '../chat/store'
@@ -21,6 +23,7 @@ interface StoryDrawerProps {
  * 🔴 不读会话的域：故事相关只绑 storyId（总蓝图 §附 前向兼容）。
  */
 export function StoryDrawer({ storyId, title }: StoryDrawerProps) {
+  const pickChannel = usePhoneChannel(IPC.transferPickImport)
   const branches = useStoryStore((s) => s.branches)
   const drawerOpen = useStoryStore((s) => s.drawerOpen)
   const busy = useStoryStore((s) => s.busy)
@@ -141,7 +144,7 @@ export function StoryDrawer({ storyId, title }: StoryDrawerProps) {
         </button>
       </div>
 
-      <button type="button" data-ui-target="导入新分支" disabled={busy} onClick={() => setImportOpen(true)}>导入为新分支</button>
+      <button title={pickChannel.title} type="button" data-ui-target="导入新分支" disabled={busy || pickChannel.disabled} onClick={() => setImportOpen(true)}>导入为新分支</button>
       {importOpen && <ImportDialog storyId={storyId} onClose={() => setImportOpen(false)} />}
       {error && <p className="story-drawer__error">{error}</p>}
       {jumpHint && <p className="story-timeline__hint" role="status">{jumpHint}</p>}

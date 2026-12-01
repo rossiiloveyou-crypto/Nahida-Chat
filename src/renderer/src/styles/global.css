@@ -5473,6 +5473,103 @@ input[type='range'] {
   .app-shell .story-drawer { position: absolute; right: 0; top: 0; bottom: 0; width: min(320px, 100%); max-width: 100%; z-index: 10; background: var(--nc-surface); }
 }
 
+/* P4.5 A: settings content reflows inside the phone viewport; no clipping workaround. */
+@media (max-width: 720px) {
+  .app-shell--settings .settings-page {
+    min-height: 0;
+    padding: 18px max(12px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    border-radius: 0;
+    overflow-wrap: anywhere;
+  }
+  .app-shell--settings .settings-page__inner { width: 100%; min-width: 0; gap: 18px; }
+  .app-shell--settings .setting-group { min-width: 0; padding: 14px 12px; }
+  .app-shell--settings :is(.field, .field__control, .story-field, .story-field input, .story-field select, .story-field textarea) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .app-shell--settings :is(.field__control, .story-field input:not([type='radio']):not([type='checkbox']), .story-field select) { min-height: 44px; }
+  /* Measure the checkbox itself, not just the surrounding clickable label. */
+  .app-shell--settings input[type='checkbox'] {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    flex: 0 0 44px;
+    margin: 0;
+    accent-color: var(--nc-accent);
+  }
+  .app-shell--settings :is(button, [role='button']) {
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .app-shell--settings :is(.field__row, .model-settings__header, .model-editor__heading, .prompt-head, .story-field__row) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .app-shell--settings :is(.field__row > .field, .story-field__row > input) { flex: 0 1 auto; width: 100%; }
+  .app-shell--settings :is(.settings-actions, .model-inline, .memory-inline, .discovery__actions, .theme-option-row, .segmented, .swatch-row) {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .app-shell--settings :is(.model-inline, .memory-inline) > .field__control { flex: 1 1 180px; }
+  .app-shell--settings input[type='range'] { margin-inline: 0; min-width: 0; max-width: 100%; }
+  .app-shell--settings .memory-num { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .app-shell--settings .memory-num > .field__control { width: 100%; }
+  .app-shell--settings .info-grid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .app-shell--settings .info-grid dd { min-width: 0; margin-bottom: 8px; }
+  .app-shell--settings :is(.permission-modes, .model-layout, .story-settings, .qq-form, .zones-create, .prompt-character__files) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell--settings :is(.model-settings__header > div, .model-editor__heading > div, .story-settings__list, .tool-registry__item) { min-width: 0; }
+  .app-shell--settings .tool-registry__item { max-width: 100%; flex-wrap: wrap; }
+  .app-shell--settings :is(.model-card, .discovery__item, .prompt-character__head, .prompt-map__row, .prompt-shared__row, .prompt-order__row, .story-memory__item) { flex-wrap: wrap; }
+  .app-shell--settings .model-card__copy { flex-basis: 140px; }
+  .app-shell--settings .prompt-character__head .prompt-character__actions { flex-basis: 100%; margin-left: 0; }
+  .app-shell--settings :is(.prompt-map__file, .prompt-shared__file, .prompt-character__head code) { min-width: 0; max-width: 100%; }
+  .app-shell--settings .prompt-order__file { flex-basis: 100%; white-space: normal; }
+  .app-shell--settings :is(.prompt-character__files li code, .wb-entry-row__path) { min-width: 0; max-width: 100%; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .app-shell--settings .prompt-scope { white-space: normal; }
+  .app-shell--settings .story-memory__meta { white-space: normal; }
+  .app-shell--settings .discovery { min-width: 0; padding: 12px 8px; }
+  .app-shell--settings .discovery__id { min-width: 0; flex: 1 1 140px; }
+  /* These variants each declare fixed desktop tracks. Reflow heads and data alike. */
+  .app-shell--settings .settings-page :is(.qq-table__head, .qq-table__row, .qq-events__row, .zones-table__head, .zones-table__row) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    min-width: 0;
+  }
+  .app-shell--settings :is(.qq-table__row, .zones-table__row) > span,
+  .app-shell--settings :is(.qq-events__source, .qq-events__preview) {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .app-shell--settings :is(.qq-table__flags, .qq-table__actions, .zones-table__actions, .qq-logs__line) { flex-wrap: wrap; }
+  .app-shell--settings :is(.qq-table__actions, .zones-table__actions) { justify-content: flex-start; }
+  .app-shell--settings .qq-logs__line code { min-width: 0; }
+  .app-shell--settings .qq-table__flags .memory-check { white-space: normal; }
+  /* Settings-owned dialogs stay within the viewport, including their nested grids. */
+  .app-shell--settings :is(.story-dialog, .wb-dialog) {
+    max-width: calc(100vw - 24px);
+    max-height: calc(var(--nc-phone-viewport-height, 100dvh) - 24px);
+    min-width: 0;
+    padding: 14px 12px;
+    overflow-wrap: anywhere;
+  }
+  .app-shell--settings .wb-dialog { overflow-y: auto; }
+  .app-shell--settings .wb-body { grid-template-columns: minmax(0, 1fr); overflow: visible; flex: 0 0 auto; }
+  .app-shell--settings :is(.wb-list, .wb-form) { min-width: 0; overflow: visible; }
+  .app-shell--settings .wb-list__items { max-height: 32dvh; flex: 0 1 auto; }
+  .app-shell--settings .wb-form__row { grid-template-columns: minmax(0, 1fr); }
+  .app-shell--settings :is(.wb-entry-card__head, .wb-entry-card__actions, .wb-form__actions, .story-dialog__actions, .observe-dialog__search) { flex-wrap: wrap; }
+  .app-shell--settings :is(.wb-entry-card__file, .wb-path, .wb-dialog__sub code) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+}
+
 @media (max-width: 720px) and (prefers-reduced-motion: reduce) {
   .app-shell .sidebar, .phone-drawer-backdrop { transition: none; }
 }

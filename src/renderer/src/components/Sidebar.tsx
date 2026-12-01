@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../phone/usePhoneChannel'
 import { NavLink, useNavigate } from 'react-router-dom'
 import type { ConversationMode } from '@shared/types'
 import { useChatStore } from '../features/chat/store'
@@ -14,6 +16,7 @@ import { useSplitPane } from './useSplitPane'
 
 export function Sidebar({ onClose }: { onClose?: (after?: () => void) => void }) {
   const navigate = useNavigate()
+  const importChannel = usePhoneChannel(IPC.transferPickImport)
   const sessions = useChatStore((s) => s.sessions)
   const activeId = useChatStore((s) => s.activeId)
   const select = useChatStore((s) => s.select)
@@ -142,7 +145,7 @@ export function Sidebar({ onClose }: { onClose?: (after?: () => void) => void })
       <div className="sidebar__ornament" aria-hidden="true" />
       <div className="sidebar__footer" data-ui-target="设置入口">
         {split.error && <p role="alert">分栏比例保存失败：{split.error}</p>}
-        <button type="button" data-ui-target="导入对话" onClick={() => setImportOpen(true)}>导入对话</button>
+        <button type="button" data-ui-target="导入对话" disabled={importChannel.disabled} title={importChannel.title} onClick={() => setImportOpen(true)}>导入对话</button>
         <NavLink
           to="/settings/models"
           onClick={onClose ? (event) => { event.preventDefault(); onClose(() => navigate('/settings/models')) } : undefined}

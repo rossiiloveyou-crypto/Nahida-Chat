@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../../phone/usePhoneChannel'
 import { useCallback, useEffect, useState } from 'react'
 import {
   MEMORY_BUDGET_RANGE,
@@ -36,6 +38,9 @@ import { StoryRecallPanel } from './StoryRecallPanel'
  * 前者管「刚才聊到哪」，后者管「你是谁」。存储也是两个文件。
  */
 export function MemorySection() {
+  const modelChannel = usePhoneChannel(IPC.memoryOpenModel)
+  const dirChannel = usePhoneChannel(IPC.memoryOpenDir)
+  const wipeChannel = usePhoneChannel(IPC.wipePreview)
   const { settings, loading, saving, error, save } = useSettings()
   const models = useModelProfiles()
 
@@ -587,7 +592,7 @@ export function MemorySection() {
           >
             {status?.modelInstalled ? '向量模型已安装' : downloading ? '下载中…' : '一键下载并配置模型'}
           </button>
-          <button
+          <button title={modelChannel.title} disabled={modelChannel.disabled}
             type="button"
             className="btn-ghost"
             onClick={() => void window.nahida.memory.openModelDir()}
@@ -802,7 +807,7 @@ export function MemorySection() {
               </dd>
             </dl>
             <div className="settings-actions" data-ui-target="打开目录">
-              <button type="button" className="btn-ghost" onClick={() => void openUserDataDir()}>
+              <button title={dirChannel.title} disabled={dirChannel.disabled} type="button" className="btn-ghost" onClick={() => void openUserDataDir()}>
                 打开目录
               </button>
             </div>
@@ -969,10 +974,10 @@ export function MemorySection() {
           设置、授权（channels/）、群语料（observe/）、预设与工作区一律保留。
         </p>
         <div className="settings-actions" data-ui-target="清空全部数据">
-          <button
+          <button title={wipeChannel.title}
             type="button"
             className="btn-ghost btn-ghost--danger"
-            disabled={busy}
+            disabled={busy || wipeChannel.disabled}
             onClick={() => setWipeOpen(true)}
           >
             清空全部数据（不可撤销）

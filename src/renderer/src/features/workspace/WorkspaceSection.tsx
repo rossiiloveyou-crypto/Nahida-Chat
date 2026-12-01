@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../phone/usePhoneChannel'
 import { useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../chat/store'
 import { useWorkspaces } from './useWorkspaces'
@@ -27,6 +29,8 @@ const MENU_GAP = 4
 const VIEWPORT_PAD = 8
 
 export function WorkspaceSection() {
+  const pickChannel = usePhoneChannel(IPC.workspacePickDir)
+  const openChannel = usePhoneChannel(IPC.workspaceOpen)
   const { catalog, save, remove, setActive, pickDirectory, open, error, ready } = useWorkspaces()
   const resyncSessions = useChatStore((s) => s.resync)
   const [busy, setBusy] = useState(false)
@@ -117,9 +121,9 @@ export function WorkspaceSection() {
         <button
           type="button"
           className="workspace-section__add"
-          title="新建工作区（选一个文件夹）"
+          title={pickChannel.title ?? '新建工作区（选一个文件夹）'}
           aria-label="新建工作区"
-          disabled={busy}
+          disabled={busy || pickChannel.disabled}
           onClick={() => void handleAdd()}
           data-ui-target="新建工作区"
         >
@@ -187,7 +191,7 @@ export function WorkspaceSection() {
                   >
                     重命名
                   </button>
-                  <button
+                  <button title={openChannel.title} disabled={openChannel.disabled}
                     type="button"
                     role="menuitem"
                     onClick={() => {

@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../phone/usePhoneChannel'
 import { useState } from 'react'
 import type { ImportPreview } from '@shared/transfer'
 import { ImportPreviewPanel } from '../transfer/ImportPreviewPanel'
@@ -17,6 +19,9 @@ interface NewStoryDialogProps {
  *    开场文案由用户自己填，与总蓝图 §7.1「Prompt 是用户资产」一致。
  */
 export function NewStoryDialog({ onClose }: NewStoryDialogProps) {
+  const dirChannel = usePhoneChannel(IPC.storyPickWorldbookDir)
+  const pickChannel = usePhoneChannel(IPC.transferPickImport)
+  const importChannel = usePhoneChannel(IPC.transferImport)
   const { library } = usePromptLibrary()
   const refreshStories = useStoryStore((s) => s.refreshStories)
   const openStory = useStoryStore((s) => s.openStory)
@@ -63,6 +68,7 @@ export function NewStoryDialog({ onClose }: NewStoryDialogProps) {
   }
 
   const submit = async (): Promise<void> => {
+    if (preview && importChannel.disabled) return
     if (!title.trim()) return setError('请先填标题')
     if (worldbookMode === 'override' && !worldbookDir.trim()) {
       return setError('「完全覆盖」必须指定剧本世界书目录，否则世界书会整段消失')
@@ -150,7 +156,7 @@ export function NewStoryDialog({ onClose }: NewStoryDialogProps) {
               onChange={(event) => setWorldbookDir(event.target.value)}
               placeholder="绝对路径，或相对 stories/ 的路径"
             />
-            <button type="button" onClick={() => void pickDir()} disabled={busy}>
+            <button title={dirChannel.title} type="button" onClick={() => void pickDir()} disabled={busy || dirChannel.disabled}>
               选择目录
             </button>
           </span>
@@ -201,7 +207,7 @@ export function NewStoryDialog({ onClose }: NewStoryDialogProps) {
         </label>
 
         <div className="story-field__row">
-          <button type="button" data-ui-target="从对话导入" disabled={busy} onClick={() => void pickImport()}>{preview ? '重新选择文件' : '从对话导入'}</button>
+          <button title={pickChannel.title} type="button" data-ui-target="从对话导入" disabled={busy || pickChannel.disabled} onClick={() => void pickImport()}>{preview ? '重新选择文件' : '从对话导入'}</button>
           {preview && <button type="button" data-ui-target="清空导入预览" disabled={busy} onClick={() => setPreview(null)}>清空预览</button>}
         </div>
         {preview && <ImportPreviewPanel preview={preview} />}
@@ -223,7 +229,7 @@ export function NewStoryDialog({ onClose }: NewStoryDialogProps) {
           <button type="button" onClick={onClose} disabled={busy}>
             取消
           </button>
-          <button type="button" className="is-primary" data-ui-target="创建故事区" onClick={() => void submit()} disabled={busy}>
+          <button type="button" className="is-primary" data-ui-target="创建故事区" onClick={() => void submit()} disabled={busy || (Boolean(preview) && importChannel.disabled)} title={preview ? importChannel.title : undefined}>
             {busy ? '处理中…' : preview ? '确认并导入' : '创建'}
           </button>
         </div>

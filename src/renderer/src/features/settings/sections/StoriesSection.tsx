@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../../phone/usePhoneChannel'
 import type { StoryMeta, StorySummary, StoryWorldbookMode } from '@shared/story'
 import type { MemoryEntry } from '@shared/types'
 import { usePromptLibrary } from '../usePromptLibrary'
@@ -15,6 +17,7 @@ import { useStoryStore } from '../../story/store'
  * 🔴 不读会话的域（总蓝图 §附 前向兼容）：故事相关只绑 storyId。
  */
 export function StoriesSection() {
+  const pickDirChannel = usePhoneChannel(IPC.storyPickWorldbookDir)
   const refreshSidebar = useStoryStore((s) => s.refreshStories)
   const { library } = usePromptLibrary()
   const [stories, setStories] = useState<StorySummary[]>([])
@@ -162,6 +165,7 @@ export function StoriesSection() {
   }
 
   const pickDir = async (): Promise<boolean> => {
+    if (pickDirChannel.disabled) return false
     try {
       const dir = await window.nahida.story.pickWorldbookDir()
       if (!dir) return false
@@ -257,7 +261,7 @@ export function StoriesSection() {
                     onChange={(event) => patchMeta({ worldbookDir: event.target.value })}
                     placeholder="留空 = 不配剧本世界书"
                   />
-                  <button type="button" disabled={busy} onClick={() => void pickDir()}>
+                  <button type="button" data-ui-target="设置选择世界书目录" disabled={busy || pickDirChannel.disabled} title={pickDirChannel.title} onClick={() => void pickDir()}>
                     选择目录
                   </button>
                 </span>

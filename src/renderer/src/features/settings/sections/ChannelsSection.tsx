@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../../phone/usePhoneChannel'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AccountPermissions, ChannelAccount, ChannelAccessConfig, ChannelGroup } from '@shared/channelAccess'
 import { DEFAULT_ACCOUNT_PERMISSIONS } from '@shared/channelAccess'
@@ -231,6 +233,7 @@ function GroupRow({ group, uinCount, busy, onRemove }: GroupRowProps) {
 }
 
 export function ChannelsSection() {
+  const dirChannel = usePhoneChannel(IPC.workspacePickDir)
   const channels = useChannels()
   // 🔴 本页有**两个数据源**，物理分离（P2 §2.2）：
   //    access.json  → 授权（谁能让工具「执行」），走 useChannels
@@ -625,10 +628,10 @@ export function ChannelsSection() {
           <code>{channelWorkspaceDirLabel}</code>
         </p>
         <div className="settings-actions" data-ui-target="渠道工作区操作">
-          <button
+          <button title={dirChannel.title}
             type="button"
             className="btn-ghost"
-            disabled={settings.saving || settings.loading}
+            disabled={settings.saving || settings.loading || dirChannel.disabled}
             onClick={() => void pickChannelDir()}
           >
             选择目录

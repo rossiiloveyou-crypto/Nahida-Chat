@@ -395,6 +395,7 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
   },
 
   removeSession: async (id) => {
+    if (!window.confirm('删除这个对话及全部消息？此操作不可恢复。')) return
     await window.nahida.chat.deleteSession(id)
     set((state) => {
       const sessions = state.sessions.filter((s) => s.id !== id)

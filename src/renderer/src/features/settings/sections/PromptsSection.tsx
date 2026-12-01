@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../../phone/usePhoneChannel'
 import { useCallback, useEffect, useState } from 'react'
 import type { ConversationMode, PromptLibrary, Settings } from '@shared/types'
 import { WorldbookEditorDialog } from '../../worldbook/WorldbookEditorDialog'
@@ -33,6 +35,10 @@ const INJECTION_ORDER: Array<{
 ]
 
 export function PromptsSection() {
+  const promptOpen = usePhoneChannel(IPC.promptOpen)
+  const promptUser = usePhoneChannel(IPC.promptOpenUserRoot)
+  const promptCharacter = usePhoneChannel(IPC.promptOpenCharacter)
+  const worldbookDir = usePhoneChannel(IPC.worldbookPickDir)
   const { settings, loading, error, save } = useSettings()
   const [library, setLibrary] = useState<PromptLibrary | null>(null)
   const [libraryError, setLibraryError] = useState<string | null>(null)
@@ -151,7 +157,7 @@ export function PromptsSection() {
           <p>提示词是文件资产，直接改文件；每次发消息现场按顺序读，缺哪段跳过哪段。</p>
         </div>
         <div className="prompt-actions" data-ui-target="打开按钮组">
-          <button className="btn-primary" disabled={busy} onClick={() => void open()}>
+          <button title={promptOpen.title} className="btn-primary" disabled={busy || promptOpen.disabled} onClick={() => void open()}>
             打开目录
           </button>
           <button className="btn-ghost" onClick={() => void loadLibrary()}>
@@ -191,7 +197,7 @@ export function PromptsSection() {
         <p className="setting-group__desc">
           自定义角色保存在用户目录，升级保留；同名目录整体覆盖内置角色。
         </p>
-        <button className="btn-ghost btn-ghost--sm" data-ui-target="添加自定义角色" disabled={busy} onClick={() => void open(undefined, true)}>
+        <button title={promptUser.title} className="btn-ghost btn-ghost--sm" data-ui-target="添加自定义角色" disabled={busy || promptUser.disabled} onClick={() => void open(undefined, true)}>
           添加自定义角色
         </button>
         <div className="prompt-characters" data-ui-target="角色列表">
@@ -206,7 +212,7 @@ export function PromptsSection() {
                   <span className="prompt-scope" data-ui-target="角色来源">{character.origin === 'user' ? '自定义' : '内置'}</span>
                   {isDefault && <span className="tag-default">默认</span>}
                   <div className="prompt-character__actions">
-                    <button className="btn-ghost btn-ghost--sm" disabled={busy} onClick={() => void open(character.id)}>
+                    <button title={promptCharacter.title} className="btn-ghost btn-ghost--sm" disabled={busy || promptCharacter.disabled} onClick={() => void open(character.id)}>
                       自定义目录
                     </button>
                     {!isDefault && (
@@ -270,10 +276,10 @@ export function PromptsSection() {
             >
               打开世界书编辑器
             </button>
-            <button className="btn-ghost" data-ui-target="世界书选择目录" disabled={busy} onClick={() => void chooseWorldbookDir()}>
+            <button title={worldbookDir.title} className="btn-ghost" data-ui-target="世界书选择目录" disabled={busy || worldbookDir.disabled} onClick={() => void chooseWorldbookDir()}>
               选择目录
             </button>
-            <button className="btn-ghost" data-ui-target="世界书新建" disabled={busy} onClick={() => void createWorldbookDir()}>
+            <button title={worldbookDir.title} className="btn-ghost" data-ui-target="世界书新建" disabled={busy || worldbookDir.disabled} onClick={() => void createWorldbookDir()}>
               新建世界书
             </button>
           </div>

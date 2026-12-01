@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../../phone/usePhoneChannel'
 import { useEffect, useRef, useState } from 'react'
 import type { PhoneControl, PhoneStatus } from '@shared/phone'
 
@@ -6,6 +8,8 @@ const date = (value: number): string => new Date(value).toLocaleString()
 
 /** Desktop-only management surface. All service state comes from the existing preload API. */
 export function PhoneSection() {
+  const statusChannel = usePhoneChannel(IPC.phoneStatus)
+  const controlChannel = usePhoneChannel(IPC.phoneControl)
   const [status, setStatus] = useState<PhoneStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -17,6 +21,7 @@ export function PhoneSection() {
   const version = useRef(0)
 
   useEffect(() => {
+    if (statusChannel.disabled) return
     alive.current = true
     let reading = false
     const refresh = async (): Promise<void> => {
@@ -40,10 +45,10 @@ export function PhoneSection() {
       version.current++
       window.clearInterval(poll); window.clearInterval(clock)
     }
-  }, [])
+  }, [statusChannel.disabled])
 
   const control = async (command: PhoneControl): Promise<void> => {
-    if (busy.current) return
+    if (busy.current || controlChannel.disabled) return
     busy.current = true
     version.current++
     setPending(true); setActionError(null); setNotice('')
@@ -69,12 +74,13 @@ export function PhoneSection() {
 
   return <>
     <div className="settings-page__head" data-ui-target="手机连接页头">
+      {statusChannel.title && <p role="status">{statusChannel.title}</p>}
       <h1>手机连接</h1><p>用手机浏览器操作这台电脑上的 Nahida Chat。电脑需保持运行，数据仍保存在电脑上。</p>
     </div>
     <section className="setting-group" data-ui-target="手机访问开关区">
       <h3 className="setting-group__title">手机访问</h3>
       <label className="setting-toggle" data-ui-target="手机访问开关">
-        <input type="checkbox" checked={enabled} disabled={unavailable}
+        <input type="checkbox" checked={enabled} disabled={unavailable || controlChannel.disabled} title={controlChannel.title}
           onChange={event => void control({ action: event.target.checked ? 'enable' : 'disable' })} />
         <span>开启局域网手机访问</span>
       </label>
@@ -107,7 +113,7 @@ export function PhoneSection() {
       <p className="hint-text" data-ui-target="配对码倒计时">{enabled ? seconds > 0
         ? '剩余有效时间 ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
         : '已过期，点换一个' : '开启后显示配对码'}</p>
-      <button type="button" className="theme-option sel-frame--stitch" data-ui-target="更换手机配对码" disabled={unavailable || !enabled}
+      <button type="button" className="theme-option sel-frame--stitch" data-ui-target="更换手机配对码" disabled={unavailable || !enabled || controlChannel.disabled} title={controlChannel.title}
         onClick={() => {
           if (status && status.devices.length > 0 && !window.confirm('换码会同时撤销所有已配对设备，手机需要重新配对。继续？')) return
           void control({ action: 'rotate-token' })
@@ -120,7 +126,7 @@ export function PhoneSection() {
         : status.devices.map(device => <div key={device.id} data-ui-target="已配对手机" style={{ marginBottom: 16, overflowWrap: 'anywhere' }}>
           <strong>{device.name}</strong>
           <p className="hint-text">建立时间：{date(device.createdAt)}<br />最后活跃：{date(device.lastSeenAt)}</p>
-          <button type="button" className="theme-option sel-frame--stitch" data-ui-target="撤销手机设备" disabled={pending}
+          <button type="button" className="theme-option sel-frame--stitch" data-ui-target="撤销手机设备" disabled={pending || controlChannel.disabled} title={controlChannel.title}
             onClick={() => {
               if (window.confirm('撤销设备「' + device.name + '」？该设备将立即断开，之后需重新配对。')) void control({ action: 'revoke', id: device.id })
             }}>撤销</button>

@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../../phone/usePhoneChannel'
 import { useEffect, useRef, useState } from 'react'
 import { providerMeta } from '@shared/constants'
 import type { ModelProfileCatalog, PermissionMode, PromptCharacter } from '@shared/types'
@@ -74,6 +76,7 @@ export function ComposerBar({
   onPickCharacter,
   characterLocked
 }: ComposerBarProps) {
+  const pickChannel = usePhoneChannel(IPC.workspacePickDir)
   const { settings, save } = useSettings()
   const { catalog: workspaceCatalog, save: saveWorkspace } = useWorkspaces()
   const [catalog, setCatalog] = useState<ModelProfileCatalog>({ profiles: [], defaultProfileId: null })
@@ -283,7 +286,7 @@ export function ComposerBar({
                 </button>
               )
             })}
-            <button
+            <button title={pickChannel.title} disabled={pickChannel.disabled}
               type="button"
               className="composer-menu__item composer-menu__item--action"
               onClick={() => {

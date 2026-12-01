@@ -117,11 +117,13 @@ export function useQq(): QqPanelState & QqPanelActions {
   )
 
   const unload = useCallback(
-    (pid: number) =>
-      run(async () => {
+    async (pid: number) => {
+      if (!window.confirm('卸载此 QQ 进程的接入？该进程将停止收发消息，需要重新注入才能恢复。')) return
+      await run(async () => {
         await window.nahida.qq.unload(pid)
         await refresh()
-      }, '已卸载 PID ' + String(pid)),
+      }, '已卸载 PID ' + String(pid))
+    },
     [refresh, run]
   )
 

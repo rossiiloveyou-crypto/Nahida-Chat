@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../../phone/usePhoneChannel'
 import { useEffect, useState } from 'react'
 import type { WipeCaptcha, WipeExecuteResult, WipePreview } from '@shared/api'
 
@@ -15,6 +17,9 @@ import type { WipeCaptcha, WipeExecuteResult, WipePreview } from '@shared/api'
  */
 /** 关闭回调：带 reason 表示「不是用户自己关的」，父组件据此在页面上留一句提示 */
 export function WipeDialog({ onClose }: { onClose: (reason?: string) => void }) {
+  const previewChannel = usePhoneChannel(IPC.wipePreview)
+  const captchaChannel = usePhoneChannel(IPC.wipeCaptcha)
+  const executeChannel = usePhoneChannel(IPC.wipeExecute)
   const [preview, setPreview] = useState<WipePreview | null>(null)
   const [captcha, setCaptcha] = useState<WipeCaptcha | null>(null)
   const [input, setInput] = useState('')
@@ -22,6 +27,7 @@ export function WipeDialog({ onClose }: { onClose: (reason?: string) => void }) 
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    if (previewChannel.disabled) return
     let alive = true
     void window.nahida.wipe
       .preview()
@@ -34,9 +40,10 @@ export function WipeDialog({ onClose }: { onClose: (reason?: string) => void }) 
     return () => {
       alive = false
     }
-  }, [])
+  }, [previewChannel.disabled])
 
   const start = async (): Promise<void> => {
+    if (captchaChannel.disabled) return
     setBusy(true)
     setError(null)
     try {
@@ -51,6 +58,7 @@ export function WipeDialog({ onClose }: { onClose: (reason?: string) => void }) 
   }
 
   const submit = async (): Promise<void> => {
+    if (executeChannel.disabled) return
     setBusy(true)
     setError(null)
     try {
@@ -139,7 +147,7 @@ export function WipeDialog({ onClose }: { onClose: (reason?: string) => void }) 
 
         {captcha === null ? (
           <div className="settings-actions" data-ui-target="生成验证码">
-            <button type="button" className="btn-primary" disabled={busy} onClick={() => void start()}>
+            <button type="button" className="btn-primary" disabled={busy || captchaChannel.disabled} title={captchaChannel.title} onClick={() => void start()}>
               我明白，生成验证码
             </button>
           </div>
@@ -161,7 +169,8 @@ export function WipeDialog({ onClose }: { onClose: (reason?: string) => void }) 
               <button
                 type="button"
                 className="btn-ghost btn-ghost--danger"
-                disabled={busy || input.trim().length === 0}
+                disabled={busy || input.trim().length === 0 || executeChannel.disabled}
+                title={executeChannel.title}
                 onClick={() => void submit()}
               >
                 确认清空（不可撤销）

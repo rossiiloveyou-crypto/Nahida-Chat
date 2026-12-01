@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../../phone/usePhoneChannel'
 import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { Ref } from 'react'
 
@@ -84,6 +86,7 @@ export function Composer({
   useEffect(() => {
     if (!canNarrate) setInputKind('dialogue')
   }, [canNarrate])
+  const pickChannel = usePhoneChannel(IPC.workspacePickDir)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const optionValue = useRef<string | null>(null)
   const focusOption = useRef(false)
@@ -189,7 +192,9 @@ export function Composer({
         <div
           className={'composer__box' + (needsWorkspace ? ' is-gated' : '') + (submittingNarration ? ' is-narration' : '')}
           data-ui-target="输入框"
-          onClick={needsWorkspace ? onCreateWorkspace : undefined}
+          onClick={needsWorkspace && !pickChannel.disabled ? onCreateWorkspace : undefined}
+          aria-disabled={needsWorkspace && pickChannel.disabled}
+          title={needsWorkspace ? pickChannel.title : undefined}
         >
         <textarea
           ref={textareaRef}

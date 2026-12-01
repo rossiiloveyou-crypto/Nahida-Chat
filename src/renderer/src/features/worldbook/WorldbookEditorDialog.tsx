@@ -1,3 +1,5 @@
+import { IPC } from '@shared/ipc'
+import { usePhoneChannel } from '../../phone/usePhoneChannel'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
   DuplicateKeyword,
@@ -90,6 +92,8 @@ function splitWords(text: string): string[] {
  * 🔴 触发词重复**只提醒不阻断**（用户 2026-11-07 原话「不限制写入，仅作提醒」）。
  */
 export function WorldbookEditorDialog({ initialTarget, onClose }: WorldbookEditorDialogProps) {
+  const dirChannel = usePhoneChannel(IPC.worldbookPickDir)
+  const fileChannel = usePhoneChannel(IPC.worldbookPickFile)
   const [known, setKnown] = useState<WorldbookDirInfo[]>([])
   const [target, setTarget] = useState(initialTarget)
   const [listing, setListing] = useState<WorldbookListing | null>(null)
@@ -333,13 +337,13 @@ export function WorldbookEditorDialog({ initialTarget, onClose }: WorldbookEdito
               </option>
             ))}
           </select>
-          <button type="button" data-ui-target="世界书选择目录" onClick={() => void pickDir()} disabled={busy}>
+          <button title={dirChannel.title} type="button" data-ui-target="世界书选择目录" onClick={() => void pickDir()} disabled={busy || dirChannel.disabled}>
             选择目录
           </button>
-          <button type="button" data-ui-target="世界书选择文件" onClick={() => void pickFile()} disabled={busy}>
+          <button title={fileChannel.title} type="button" data-ui-target="世界书选择文件" onClick={() => void pickFile()} disabled={busy || fileChannel.disabled}>
             选择 .md 文件
           </button>
-          <button type="button" className="is-primary" data-ui-target="世界书新建" onClick={() => void createNew()} disabled={busy}>
+          <button title={dirChannel.title} type="button" className="is-primary" data-ui-target="世界书新建" onClick={() => void createNew()} disabled={busy || dirChannel.disabled}>
             新建世界书
           </button>
         </div>
