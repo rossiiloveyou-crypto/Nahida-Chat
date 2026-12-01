@@ -8,15 +8,23 @@
  * 已存在的 release 复用；同名资源先删再传（GitHub 不允许覆盖同名 asset）。
  */
 import { execFileSync } from 'node:child_process'
-import { createReadStream, statSync } from 'node:fs'
+import { createReadStream, readFileSync, statSync } from 'node:fs'
 import https from 'node:https'
 import path from 'node:path'
 
 const OWNER = 'rossiiloveyou-crypto'
 const REPO = 'Nahida-Chat'
-const TAG = process.argv[2] || 'v1.0.0'
-const ASSET = process.argv[3] || 'release/Nahida Chat Setup 1.0.0.exe'
+const args = process.argv.slice(2)
+const TAG = args[0] || 'v1.0.0'
+const ASSET = args[1] || 'release/Nahida Chat Setup 1.0.0.exe'
 const NAME = path.basename(ASSET)
+/** `--notes <file>`：用文件内容当发布说明（markdown）。 */
+const notesIndex = args.indexOf('--notes')
+const NOTES_FILE = notesIndex >= 0 ? args[notesIndex + 1] : null
+/** `--notes-only`：只更新说明，不重新上传安装包（避免重传几百 MB）。 */
+const NOTES_ONLY = args.includes('--notes-only')
+/** 发布标题按 tag 生成，不再写死 1.0.0。 */
+const RELEASE_NAME = 'Nahida Chat ' + TAG.replace(/^v/, '')
 
 function readToken() {
   const out = execFileSync('git', ['credential', 'fill'], {
@@ -65,7 +73,7 @@ function api(method, urlPath, body) {
   })
 }
 
-const NOTES = [
+const DEFAULT_NOTES = [
   '## Nahida Chat 1.0.0',
   '',
   '首个正式版。',
@@ -97,8 +105,8 @@ if (release.status === 404) {
   release = await api('POST', '/repos/' + OWNER + '/' + REPO + '/releases', {
     tag_name: TAG,
     target_commitish: 'main',
-    name: 'Nahida Chat 1.0.0',
-    body: NOTES,
+    name: RELEASE_NAME,
+    body: NOTES_FILE ? readFileSync(NOTES_FILE, 'utf8') : DEFAULT_NOTES,
     draft: false,
     prerelease: false
   })
@@ -111,6 +119,22 @@ if (release.status === 404) {
 }
 
 const releaseId = release.json.id
+
+// 已存在的 release 只会被复用，说明文字永远停在创建那一刻 —— 带 --notes 就覆盖它。
+if (NOTES_FILE) {
+  const body = readFileSync(NOTES_FILE, 'utf8')
+  const patched = await api('PATCH', '/repos/' + OWNER + '/' + REPO + '/releases/' + releaseId, {
+    name: RELEASE_NAME,
+    body
+  })
+  if (patched.status >= 300) throw new Error('更新发布说明失败：' + patched.text)
+  console.log('发布说明已更新（' + body.length + ' 字符）')
+}
+if (NOTES_ONLY) {
+  console.log('只更新说明，跳过上传。')
+  console.log('发布页：' + release.json.html_url)
+  process.exit(0)
+}
 
 const existing = await api('GET', '/repos/' + OWNER + '/' + REPO + '/releases/' + releaseId + '/assets')
 if (existing.status < 300 && Array.isArray(existing.json)) {
