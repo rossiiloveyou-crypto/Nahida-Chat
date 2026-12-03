@@ -551,7 +551,9 @@ try {
       const recalled = [...block.matchAll(/Q10_(?:ARCHIVED|REPLY)_(\d+)/g)].map(match => Number(match[1]))
       assert.ok(recalled.length && recalled.every(index => index < 56), 'all recalled content excludes the final four rounds')
       assert.equal(captured.at(-1).size, 8)
-      assert.equal(after.filter(m => m.role !== 'system').length, 120, 'no-summary history stays intact')
+      // P4.7：从未压缩成功也必须封顶，于是只有最近 W(=8) 条原文进 payload，
+      // 被挤掉的 56 轮正是故事召回要补回来的部分（这正是本用例的立意）。
+      assert.equal(after.filter(m => m.role !== 'system').length, 8, 'no-summary history is capped at W')
       console.log('Q10 entry evidence: ' + JSON.stringify({ rounds: 60, history: 120, guard: 8, before: 0, after: report.hitRounds, top: report.top }))
       for (const windowCount of [80, 40, 8, 0, 200]) {
         store.save({ summary: { ...store.get().summary, windowCount } })
@@ -560,7 +562,8 @@ try {
       }
       const get = store.get
       store.get = function() { return { ...get.call(this), summary: undefined } }
-      try { await payload(); assert.equal(captured.at(-1).size, 80) }
+      // P4.7：summary 整段缺失时按出厂默认 W=12 封顶，guard(80) 不再把它放大回 80
+      try { await payload(); assert.equal(captured.at(-1).size, 12) }
       finally { store.get = get }
     } finally { memory.buildStoryContextBlock = original }
   })

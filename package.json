@@ -1,7 +1,7 @@
 {
   "name": "nahida-chat",
   "productName": "Nahida Chat",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Nahida Chat - 桌面端 AI 聊天客户端",
   "license": "SEE LICENSE IN LICENSE",
@@ -100,6 +100,7 @@
     "test:memory-scope-counts": "node scripts/test/memory-scope-counts.test.mjs",
     "test:persona-store": "node scripts/test/persona-store.test.mjs",
     "test:summary": "node scripts/test/summary-store.test.mjs",
+    "test:summary-cap": "node scripts/test/summary-context-cap.test.mjs",
     "test:reasoning": "node scripts/test/reasoning-stream.test.mjs",
     "test:character": "node scripts/test/character-switch.test.mjs",
     "test:persona-rag-binding": "node scripts/test/persona-rag-binding.test.mjs",

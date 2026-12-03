@@ -310,9 +310,11 @@ const enabledSettings = {
   summary: {
     enabled: true,
     triggerCount: 40,
-    // 窗口给 1：这样「游标往前数 1 条」的结果与全量历史**可区分**，否则默认 12 条窗口
-    // 在任何小于 12 条的会话上都等于全量，MP-25 就成了永远为真的假断言。
-    windowCount: 1,
+    // P4.7 口径：窗口 = max(该人设自己的 coveredCount, 从末尾数 W 条)。
+    // W=4 时默认起点是 m2，work(covered=3) 的起点被自己的边界推到 m4；
+    // 两条都短于全量 5 条，且**互不相同** —— 既证明窗口只由自己那份摘要决定，
+    // 又顺带咬住「从未成功过也要封顶」这条分支（旧口径此处是全量 5 条）。
+    windowCount: 4,
     shortTermMaxChars: 400,
     longTermMaxChars: 1200,
     userInfoMaxChars: 600,
@@ -351,8 +353,11 @@ check('MP-22 systemBlock(work) 只含 work 的四段', blockWork.includes('WORK-
 // P3.7：none 态不注入；有四段正文也不能绕过有效覆盖边界判定。
 check('MP-22 systemBlock(default) 无覆盖锚点时不注入', blockDefault === '')
 const workWindow = two.historyOf(SESSION, 'work').map((item) => item.id).join(',')
-check('MP-25 historyOf(work) 的窗口只由 work 的 coveredCount 决定（m3 起 3 条）', workWindow === 'm3,m4,m5', workWindow)
-check('MP-25 对照：default 的 coveredCount=0 → 全量 5 条', two.historyOf(SESSION, 'default').length === 5, two.historyOf(SESSION, 'default').length)
+const defaultWindow = two.historyOf(SESSION, 'default').map((item) => item.id).join(',')
+// 两条都按 P4.7 的封顶规则切片；work 的起点更靠后（covered=3），m4 又是 assistant，
+// 被 provider 兼容裁掉，于是只剩 m5。default 用 covered=0 自己的边界，起点更早。
+check('MP-25 work 的窗口只由 work 的 coveredCount 决定（起点在 m3 之后）', workWindow === 'm5', workWindow)
+check('MP-25 对照：default 的 coveredCount=0 → 封顶为最近 W 条而不是全量', defaultWindow === 'm3,m4,m5', defaultWindow)
 // 再给 default 有效边界，仍以真实 systemBlock 验证两个方向都不串四段。
 Object.assign(two.stateOf('S1', 'default'), { coveredCount: 1, anchorMessageId: 'm1' })
 const validDefault = two.systemBlock(SESSION, 'default')

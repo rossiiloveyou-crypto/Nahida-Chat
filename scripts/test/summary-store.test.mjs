@@ -10,6 +10,7 @@
  * - 改设置 → 下一次调用立刻生效（不需要重启）
  * - 演示模式（mock）→ 不压缩（假模型写进库比不写更糟）
  * - forget / clear → 只动摘要，不动聊天记录
+ * - P4.7：摘要开着但从没压成功（含失败）→ 窗口仍封顶为最近 W 条，不再全量/无界
  *
  * LLM 用桩：本判据测的是**窗口与游标**，不是模型质量。
  *
@@ -130,7 +131,7 @@ await sleep(120)
 check('未达阈值时模型调用 0 次', fake.count() === 0, fake.count())
 check('未达阈值时无摘要', service.stateOf('sess') === null)
 check('未达阈值时注入块为空', service.systemBlock(session) === '')
-check('未达阈值时历史全量', service.historyOf(session).length === 20)
+check('未达阈值时也按硬窗口封顶（P4.7）', service.historyOf(session).length === 12, service.historyOf(session).length)
 
 for (let i = 20; i < 45; i += 1) session.messages.push(msg('m' + i, i % 2 === 0 ? 'user' : 'assistant', '第 ' + i + ' 句'))
 service.schedule(session, fake.provider, current)
@@ -155,15 +156,15 @@ check('窗口不超过保留条数', win.length <= 12, win.length)
 check('窗口从 user 开始（provider 兼容）', win[0].role === 'user', win[0].role)
 check('窗口末条是游标边界', win[win.length - 1].id === 'm44')
 
-const before = win.length
 for (let i = 45; i < 50; i += 1) session.messages.push(msg('m' + i, i % 2 === 0 ? 'user' : 'assistant', '第 ' + i + ' 句'))
 service.schedule(session, fake.provider, current)
 await sleep(120)
 check('未过阈值不重复压缩', fake.count() === 4, fake.count())
-check('追加消息后窗口变长 5 条', service.historyOf(session).length === before + 5)
+// P4.7：窗口 = 覆盖边界(45) 之后的最多 W 条，首条 assistant(m45) 仍按 provider 兼容裁掉
+check('追加消息后窗口只含游标之后的原文', service.historyOf(session).length === 4, service.historyOf(session).length)
 
 session.messages.splice(10, 1)
-check('撤回已覆盖消息 → 重挂并保留原窗口', service.historyOf(session).length === before + 5, service.historyOf(session).length)
+check('撤回已覆盖消息 → 重挂后窗口不越过新边界', service.historyOf(session).length === 4, service.historyOf(session).length)
 check('撤回后摘要仍在（不删库）', service.systemBlock({ id: 'sess', messages: [] }).includes('【近期】'))
 check('消息清空后不崩', service.historyOf({ id: 'sess', messages: [] }).length === 0)
 
@@ -235,14 +236,15 @@ function anchorFixture(name, count = 36, coveredCount = 24) {
 }
 const ids = messages => messages.map(m => m.id).join(',')
 const stable = anchorFixture('stable')
-const stableIds = Array.from({ length: 16 }, (_, i) => 'p' + (20 + i)).join(',')
-check('S1 正常窗口逐条 id 与原路径相等', ids(stable.service.historyOf(stable.session)) === stableIds)
+// P4.7 口径：窗口 = max(covered=24, 从末尾数 W=4) → p32..p35（不再回放已压缩的 p20..p31）
+const cappedIds = Array.from({ length: 4 }, (_, i) => 'p' + (32 + i)).join(',')
+check('S1 正常窗口 = 覆盖边界之后最近 W 条', ids(stable.service.historyOf(stable.session)) === cappedIds)
 check('S1 正常路径不写盘', stable.writes() === 0)
 
 const shifted = anchorFixture('shifted')
 shifted.session.messages.splice(6, 1)
 const shiftedHistory = shifted.service.historyOf(shifted.session)
-check('S2 中间删除仍保留原窗口逐条 id', ids(shiftedHistory) === stableIds)
+check('S2 中间删除仍保留同一封顶窗口', ids(shiftedHistory) === cappedIds)
 check('S2 中间删除重挂到仍在的锚点', shifted.service.stateOf('shifted').coveredCount === 23 && shifted.service.stateOf('shifted').anchorMessageId === 'p23')
 check('S2 修正已持久化且内容更新时间不变', shifted.reload().stateOf('shifted').coveredCount === 23 && shifted.service.stateOf('shifted').updatedAt === 1234)
 check('S2 重挂留下可读诊断且状态页可见', /锚点.*重挂/.test(shifted.service.status().lastError ?? ''))
@@ -253,7 +255,7 @@ lost.session.messages.splice(23, 1)
 check('S5 lost 写回前仍注入长期记忆', lost.service.systemBlock(lost.session).includes('长期记忆'))
 const lostHistory = lost.service.historyOf(lost.session)
 const healed = lost.service.stateOf('lost')
-check('S3 lost 不回落全量且保留既有重叠窗口', ids(lostHistory) === 'p28,p29,p30,p31,p32,p33,p34,p35' && lostHistory.length < lost.session.messages.length)
+check('S3 lost 不回落全量且窗口按硬上限封顶', ids(lostHistory) === cappedIds && lostHistory.length < lost.session.messages.length)
 check('S4 lost 重挂到末尾窗口起点', healed.coveredCount === 31 && healed.anchorMessageId === 'p31')
 check('S4 lost 写回可由新实例读回', lost.reload().stateOf('lost').anchorMessageId === 'p31')
 check('S4 只改坐标与诊断，时间戳不动', healed.updatedAt === 1234 && healed.lastAttemptAt === 0 && /锚点丢失/.test(healed.lastError ?? ''))
@@ -275,7 +277,7 @@ short.session.messages = [msg('new', 'user', '新对话')]
 check('S7 旧边界越界且短于窗口时返回全量', short.service.historyOf(short.session).length === 1 && short.service.stateOf('short').coveredCount === 0)
 const over = anchorFixture('over')
 over.service.stateOf('over').coveredCount = 100
-check('S7 越界但锚点仍在时按 id 找回边界', ids(over.service.historyOf(over.session)) === stableIds && over.service.stateOf('over').coveredCount === 24)
+check('S7 越界但锚点仍在时按 id 找回边界（窗口同样封顶）', ids(over.service.historyOf(over.session)) === cappedIds && over.service.stateOf('over').coveredCount === 24)
 
 const failedSave = anchorFixture('failed-save')
 failedSave.session.messages.splice(23, 1)
@@ -331,7 +333,7 @@ check('禁用保持全量、不注入、不自愈写盘', disabled.service.histo
 setSummary({ windowCount: 0 })
 const zero = anchorFixture('zero')
 zero.session.messages.splice(23, 1)
-check('零窗口 lost 重挂到末尾且可返回空历史', zero.service.historyOf(zero.session).length === 0 && zero.service.stateOf('zero').coveredCount === 35)
+check('零窗口 lost 重挂到末尾且回退到最近一条 user', zero.service.historyOf(zero.session).length === 2 && zero.service.historyOf(zero.session)[0].role === 'user' && zero.service.stateOf('zero').coveredCount === 35, zero.service.historyOf(zero.session).map((m) => m.id).join(','))
 
 // ── Q11：真实配置归一化 / 重启 / provider 隔离 ────────────────────────────
 check('V01 旧配置摘要选择归一化为 null', defaults.profileId === null && defaults.model === null)

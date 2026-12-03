@@ -219,18 +219,43 @@ export class SummaryService {
   }
 
   /**
-   * 交给 buildPayload 的消息列表：窗口起点之后的全部消息。
+   * 硬窗口起点：从**末尾**往前数 W 条可读消息。
    *
-   * 窗口 = 「游标往前数 W 条可读消息」到末尾。
-   * 所以实际长度在 W ~ W+triggerCount 之间摆动：
-   * 刚压缩完是 W 条（+ 摘要），攒满 triggerCount 后回到上限再压一次。
+   * 🔴 与 windowStartOf 共用同一套「可读」判定（system / streaming / 空正文不计），
+   *    不另写第二份计数——两处口径一分叉，封顶就会比覆盖边界多算几条。
+   * W <= 0 时返回 messages.length（= 空窗口），由调用方回落到覆盖边界。
+   */
+  private hardWindow(messages: Message[], windowCount: number): number {
+    if (windowCount <= 0) return messages.length
+    return windowStartOf(messages, windowCount)
+  }
+
+  /**
+   * 交给 buildPayload 的消息列表。
+   *
+   * 三条分支，单位是「条」不是「轮」（W=80 表示 80 条 ≈ 40 轮）：
+   * ① 摘要关闭：全量下发——用户明确选择用 token 换完整上下文；
+   * ② 开了摘要但从未成功（无记录 / 边界为 0 / 无锚点）：**仍然封顶**，从末尾数 W 条；
+   * ③ 有摘要：窗口 = max(覆盖边界, 硬窗口起点)，既不越过 covered，也不下发无界历史。
+   *
+   * 🔴 第 ②③ 条是 P4.7 的修复点：压缩一直失败时旧实现会让窗口线性增长
+   *    （② 直接全量、③ 从旧 covered 一路数到末尾），把「摆动 W ~ W+trigger」变成无界。
+   *    代价是覆盖区那段重叠原文不再重发（M11：交界处的真实原文被挤出去，可接受）。
    */
   historyOf(session: Session, personaId = DEFAULT_PERSONA_ID): Message[] {
     const config = this.config()
-    if (!config.enabled || !personaId) return session.messages
+    if (!config.enabled || !personaId) return session.messages // ① 语义不变
+
+    const messages = session.messages
+    const windowCount = config.windowCount
+
     const summary = this.all().get(summaryKeyOf(session.id, personaId))
     const resolved = resolveCovered(session, summary, config)
-    if (!summary || resolved.state === 'none') return session.messages
+
+    // ② 从未成功过：没有可回落的覆盖边界，直接从末尾数 W 条。
+    if (!summary || resolved.state === 'none') {
+      return this.capWindow(session.id, messages, windowCount, 0, 0)
+    }
 
     const covered = resolved.covered
     if (resolved.state === 'shifted' || resolved.state === 'lost') {
@@ -252,10 +277,51 @@ export class SummaryService {
         }
       }
     }
-    // 保留原有覆盖区重叠窗口；重挂前后、重启后的切片规则一致。
-    const start = windowStartOf(session.messages, config.windowCount, covered)
+    // ③ 有摘要：覆盖边界是地板（绝不重发已压缩内容），硬窗口是上限（绝不下发无界历史）。
+    //    W=0 时硬窗口恒空，回落到 covered 之后——与改动前 W=0 的切片一致。
+    return this.capWindow(
+      session.id,
+      messages,
+      windowCount,
+      covered,
+      windowStartOf(messages, windowCount, covered)
+    )
+  }
 
-    const window = session.messages.slice(start)
+  /**
+   * 按硬窗口切片，并留一条截断痕迹（F-05 / O 档）。
+   *
+   * @param floor        覆盖边界：窗口首条的下标不得小于它（已压缩内容不再重发）
+   * @param naturalStart 不做封顶时本会用的起点，只用于算「这次丢了几条」
+   */
+  private capWindow(
+    sessionId: string,
+    messages: Message[],
+    windowCount: number,
+    floor: number,
+    naturalStart: number
+  ): Message[] {
+    // 历史被清空时不切片、也不做兜底：边界自愈照旧走 resolveCovered（S7 的既有语义）
+    if (messages.length === 0) return messages
+    const safeFloor = Math.max(0, Math.min(floor, messages.length))
+    const bounded = this.hardWindow(messages, windowCount)
+    let start = windowCount > 0 ? Math.max(safeFloor, bounded) : safeFloor
+    // 🔴 兜底：刚压缩完就来请求（covered === 条数）时窗口会空。空数组让 buildPayload
+    //    只剩 system 段，而「只给最后一条」又可能是 assistant 开头 —— Anthropic/Gemini 同样 400。
+    //    所以回退到**最近一条 user**：最多一轮重叠，但请求永远合法、永远有 user。
+    if (start >= messages.length) {
+      let fallback = messages.length - 1
+      while (fallback >= 0 && messages[fallback].role !== 'user') fallback -= 1
+      start = fallback >= 0 ? fallback : messages.length - 1
+    }
+
+    const dropped = start - naturalStart
+    if (dropped > 0) {
+      // 只记条数与会话 id，不记正文——这条日志会跟着每次请求打
+      console.debug('[summary] 上下文封顶，丢弃 ' + dropped + ' 条更早消息（' + sessionId + '）')
+    }
+
+    const window = messages.slice(start)
     // 🔴 窗口起点可能落在 assistant 上。Anthropic 的 messages 要求首条是 user，
     //    Gemini 的 contents 同样；直接把 assistant 开头发过去 = 400。
     //    丢掉的这一段已经被摘要覆盖，不损失信息（LingChat 用注入「继续」解决，
