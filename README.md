@@ -1,5 +1,7 @@
 # Nahida Chat 使用手册
 
+**暂缓更新说明：BeiKia这几个月很忙，没办法持续更新了，预计下次更新在27年春节期间**
+
 > 适用版本：**`1.4.0`**（2026-12-02，更新记录见 [CHANGELOG.md](CHANGELOG.md)）
 > 文档基线 / 更新时间：**2026-12-02**（基于当前最新代码实际实现编写）
 > 发布下载：[GitHub Releases](https://github.com/rossiiloveyou-crypto/Nahida-Chat/releases) · [项目主页](https://github.com/rossiiloveyou-crypto/Nahida-Chat)
