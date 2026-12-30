@@ -1,7 +1,9 @@
 import {
   DEFAULT_STORY_RECALL,
   MEMORY_KEYWORD_WEIGHT,
-  MEMORY_VECTOR_WEIGHT
+  MEMORY_VECTOR_WEIGHT,
+  STORY_BUDGET_RANGE,
+  STORY_RECALL_N_RANGE
 } from '@shared/constants'
 import type { PersonaIdentity } from '@shared/persona'
 import type { MemoryRecallHit, StoryRecallConfig } from '@shared/types'
@@ -193,11 +195,12 @@ export function normalizeStoryRecall(settings?: Partial<StoryRecallConfig>): Sto
   const keywordWeight = number(value.keywordWeight, DEFAULT_STORY_RECALL.keywordWeight, 0.01, 1)
   return {
     enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_STORY_RECALL.enabled,
-    n: Math.floor(number(value.n, DEFAULT_STORY_RECALL.n, 1, 50)),
+    n: Math.floor(number(value.n, DEFAULT_STORY_RECALL.n, STORY_RECALL_N_RANGE.min, STORY_RECALL_N_RANGE.max)),
     // 保证即使只有关键词，最强命中仍能越过绝对阈值（J-37）。
     minScore: Math.min(number(value.minScore, DEFAULT_STORY_RECALL.minScore, 0, 1), keywordWeight - 0.001),
     keywordWeight,
-    budgetTokens: Math.floor(number(value.budgetTokens, DEFAULT_STORY_RECALL.budgetTokens, 0, 200_000)),
+    // 下限保留 0：桥接降级用 0 表示「本轮不注入」，设置页的下限由 STORY_BUDGET_RANGE 管。
+    budgetTokens: Math.floor(number(value.budgetTokens, DEFAULT_STORY_RECALL.budgetTokens, 0, STORY_BUDGET_RANGE.max)),
     candidateMultiplier: Math.floor(number(value.candidateMultiplier, DEFAULT_STORY_RECALL.candidateMultiplier, 1, 20)),
     recheckDepth: Math.floor(number(value.recheckDepth, DEFAULT_STORY_RECALL.recheckDepth, 0, 256))
   }

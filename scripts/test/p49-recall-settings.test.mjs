@@ -204,7 +204,7 @@ try {
     assert.ok(panel)
     assert.match(panel.querySelector('.story-recall-stories').textContent, /还没有故事区/)
     assert.equal(panel.querySelectorAll('input').length, 6)
-    const expected = [['故事召回轮数', '4', '1', '20'], ['故事召回预算', '8000', '1000', '32000'],
+    const expected = [['故事召回轮数', '4', '1', '100'], ['故事召回预算', '8000', '1000', '200000'],
       ['故事召回阈值', '0.4', '0', '1'], ['故事关键词权重', '0.5', '0', '1'], ['故事补查深度', '32', '0', '64']]
     for (const [name, value, min, max] of expected) {
       assert.equal(field(name).value, value); assert.equal(field(name).min, min); assert.equal(field(name).max, max)
@@ -246,7 +246,7 @@ try {
     const count = requests.length
     await click(field('故事召回开关'))
     await edit(field('故事召回轮数'), 9)
-    await edit(field('故事召回预算'), 17000)
+    await edit(field('故事召回预算'), 120000)
     await edit(field('故事召回阈值'), .3)
     await edit(field('故事补查深度'), 0)
     assert.equal(requests.length, count, 'explicit save keeps all edits local')
@@ -255,7 +255,7 @@ try {
     const saved = fresh().storyRecall
     assert.deepEqual({ enabled: saved.enabled, n: saved.n, budgetTokens: saved.budgetTokens, minScore: saved.minScore,
       keywordWeight: saved.keywordWeight, recheckDepth: saved.recheckDepth },
-    { enabled: false, n: 9, budgetTokens: 17000, minScore: .3, keywordWeight: .85, recheckDepth: 0 })
+    { enabled: false, n: 9, budgetTokens: 120000, minScore: .3, keywordWeight: .85, recheckDepth: 0 })
     assert.equal(JSON.stringify(fresh().memory), initialMemory)
     assert.equal(JSON.stringify(JSON.parse(fs.readFileSync(settingsFile, 'utf8')).memory), initialMemory)
     assert.match(target('故事区RAG召回').textContent, /已保存/)
@@ -264,13 +264,13 @@ try {
     assert.equal(field('故事召回开关').checked, false)
   })
   await test('A-01 NumberField clamps N, token budget and recheck bounds on blur', async () => {
-    for (const [name, low, high, min, max] of [['故事召回轮数', -3, 50, '1', '20'],
-      ['故事召回预算', 0, 50000, '1000', '32000'], ['故事补查深度', -1, 99, '0', '64']]) {
+    for (const [name, low, high, min, max] of [['故事召回轮数', -3, 300, '1', '100'],
+      ['故事召回预算', 0, 300000, '1000', '200000'], ['故事补查深度', -1, 99, '0', '64']]) {
       await edit(field(name), low); assert.equal(field(name).value, min)
       await edit(field(name), high); assert.equal(field(name).value, max)
     }
     await storySave()
-    assert.deepEqual([fresh().storyRecall.n, fresh().storyRecall.budgetTokens, fresh().storyRecall.recheckDepth], [20, 32000, 64])
+    assert.deepEqual([fresh().storyRecall.n, fresh().storyRecall.budgetTokens, fresh().storyRecall.recheckDepth], [100, 200000, 64])
   })
   await test('A-02 save failure shows error, preserves draft and disk, and supports retry', async () => {
     await edit(field('故事召回轮数'), 6)
@@ -297,8 +297,8 @@ try {
   })
   await test('A-02 backend validates raw cross-fields and every range before touching cache or JSON', () => {
     const invalid = [
-      { n: 0 }, { n: 21 }, { n: 1.5 }, { n: NaN }, { n: '4' },
-      { budgetTokens: 999 }, { budgetTokens: 32001 }, { budgetTokens: 1000.1 },
+      { n: 0 }, { n: 101 }, { n: 1.5 }, { n: NaN }, { n: '4' },
+      { budgetTokens: 999 }, { budgetTokens: 200001 }, { budgetTokens: 1000.1 },
       { minScore: -.01 }, { minScore: 1.01 }, { minScore: Infinity },
       { keywordWeight: -.01 }, { keywordWeight: 1.01 }, { keywordWeight: null },
       { recheckDepth: -1 }, { recheckDepth: 65 }, { recheckDepth: .5 }, { enabled: 'false' },
@@ -314,7 +314,7 @@ try {
   })
   await test('A-01 backend accepts inclusive bounds and partial patches with restart persistence', () => {
     for (const patch of [{ n: 1, budgetTokens: 1000, minScore: 0, keywordWeight: 1, recheckDepth: 0, enabled: true },
-      { n: 20, budgetTokens: 32000, minScore: .99, keywordWeight: 1, recheckDepth: 64, enabled: false }]) {
+      { n: 100, budgetTokens: 200000, minScore: .99, keywordWeight: 1, recheckDepth: 64, enabled: false }]) {
       store.save({ storyRecall: patch })
       for (const key of Object.keys(patch)) assert.equal(fresh().storyRecall[key], patch[key])
       assert.equal(JSON.stringify(fresh().memory), initialMemory)

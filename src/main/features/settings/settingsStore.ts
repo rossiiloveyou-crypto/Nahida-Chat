@@ -12,6 +12,8 @@ import {
   DEFAULT_SUMMARY_SETTINGS,
   MEMORY_BUDGET_RANGE,
   MEMORY_TOP_K_RANGE,
+  STORY_BUDGET_RANGE,
+  STORY_RECALL_N_RANGE,
   SUMMARY_CHARS_RANGE,
   SUMMARY_TRIGGER_RANGE,
   SUMMARY_WINDOW_RANGE,
@@ -225,7 +227,7 @@ export class SettingsStore {
     if (patch.storyRecall !== undefined) {
       // Validate before mutating the cache or flushing: failed writes preserve both.
       const raw = { ...DEFAULT_STORY_RECALL, ...this.get().storyRecall, ...patch.storyRecall }
-      const limits = { n: [1, 20], budgetTokens: [1000, 32000], minScore: [0, 1], keywordWeight: [0, 1], recheckDepth: [0, 64] } as const
+      const limits = { n: [STORY_RECALL_N_RANGE.min, STORY_RECALL_N_RANGE.max], budgetTokens: [STORY_BUDGET_RANGE.min, STORY_BUDGET_RANGE.max], minScore: [0, 1], keywordWeight: [0, 1], recheckDepth: [0, 64] } as const
       for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
         const value = raw[key]
         const [min, max] = limits[key]

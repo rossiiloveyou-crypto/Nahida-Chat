@@ -281,6 +281,28 @@ export const DEFAULT_STORY_RECALL = {
   recheckDepth: 32
 } as const
 
+/**
+ * 故事召回 token 预算的可配置区间。
+ *
+ * 上限不是 32,000：那是「8K 上下文」时代拍的数，故事区在 200K 上下文的模型上也
+ * 只能塞进最靠后的几轮，召回形同虚设。这里与 MEMORY_BUDGET_RANGE 取同一个上界；
+ * 它同时也是 retriever 归一化本来就允许的极值——设置页、保存校验、检索三处共用
+ * 这一个数，避免「设置里填得进、检索时被悄悄压回去」。
+ *
+ * min 只约束设置页与保存校验。运行时的 0 表示「本轮不注入」，是桥接降级自己产出
+ * 的内部值，不作为用户可选项：不想召回就关启用开关。
+ */
+export const STORY_BUDGET_RANGE = { min: 1000, max: 200_000, step: 1000 } as const
+
+/**
+ * 「最多召回轮数 N」的可配置区间。
+ *
+ * 一轮注入的是**整轮原文**：chunks 只用于向量/关键词打分，命中后按偏移拼回完整正文，
+ * 所以 N 直接决定注入体积。N=20 大致相当于 2–4 万字原文；放开到 100 是为了让长对话
+ * 能一次带回足够多的旧剧情。两者是「轮数上限」与「体积上限」的关系，任一先到就停。
+ */
+export const STORY_RECALL_N_RANGE = { min: 1, max: 100 } as const
+
 /** 故事原文切片的独立参数（UTF-16 code units），不复用事实限制。 */
 export const STORY_CHUNK_CHARS = 1200
 export const STORY_CHUNK_OVERLAP = 160

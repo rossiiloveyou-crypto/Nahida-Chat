@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DEFAULT_STORY_RECALL } from '@shared/constants'
+import { DEFAULT_STORY_RECALL, STORY_BUDGET_RANGE, STORY_RECALL_N_RANGE } from '@shared/constants'
 import type { Settings, StoryRecallConfig, StoryRecallStatus } from '@shared/types'
 import { NumberField } from '../../../components/NumberField'
 
@@ -102,12 +102,12 @@ export function StoryRecallPanel({ settings, saving, save }: Props) {
         </label>
         <label className="memory-num" data-ui-target="故事召回轮数">
           <span className="memory-num__label">最多召回轮数 N</span>
-          <NumberField className="field__control field__control--sm" value={draft.n} min={1} max={20} onCommit={n => change({ n })} />
+          <NumberField className="field__control field__control--sm" value={draft.n} min={STORY_RECALL_N_RANGE.min} max={STORY_RECALL_N_RANGE.max} onCommit={n => change({ n })} />
           <span className="memory-num__unit">轮</span>
         </label>
         <label className="memory-num" data-ui-target="故事召回预算">
           <span className="memory-num__label">token 预算</span>
-          <NumberField className="field__control field__control--sm" value={draft.budgetTokens} min={1000} max={32000} step={1000} onCommit={budgetTokens => change({ budgetTokens })} />
+          <NumberField className="field__control field__control--sm" value={draft.budgetTokens} min={STORY_BUDGET_RANGE.min} max={STORY_BUDGET_RANGE.max} step={STORY_BUDGET_RANGE.step} onCommit={budgetTokens => change({ budgetTokens })} />
         </label>
         <label className="memory-num" data-ui-target="故事召回阈值">
           <span className="memory-num__label">相似度阈值</span>
