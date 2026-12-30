@@ -192,9 +192,14 @@ const fresh = makeService('fresh')
 const sessionFresh = { id: 'cap-fresh', messages: fill('n', 0, 300) }
 const freshSample = windowOf(fresh.service, sessionFresh, W)
 check('A-02 前置：没有任何摘要记录', fresh.service.stateOf('cap-fresh') === null)
-check('A-02 从未成功过也封顶（不是 300 条）', freshSample.length === W && freshSample.length < 300, freshSample.length)
-check('A-02 窗口就是最新 W 条', freshSample.firstIndex === 220, freshSample.firstIndex)
-assertWindow('A-04 从未成功场景', freshSample)
+check('P4.8 A-08 没试过返回全量 300 条', freshSample.length === 300, freshSample.length)
+check('P4.8 A-08 全量从首条开始', freshSample.firstIndex === 0, freshSample.firstIndex)
+check('P4.8 A-08 新会话 30 条保持原数组', fresh.service.historyOf({ id: 'fresh30', messages: sessionFresh.messages.slice(0, 30) }).length === 30)
+const freshDown = failingProvider('FIRST_ATTEMPT_FAILED')
+fresh.service.schedule(sessionFresh, freshDown.provider, current)
+for (let i = 0; i < 500 && !fresh.service.stateOf('cap-fresh')?.lastError; i++) await sleep(10)
+check('P4.8 A-09 首次失败已落盘', /FIRST_ATTEMPT_FAILED/.test(new mod.SummaryStore(() => fresh.dir).load().get('cap-fresh\u0000default')?.lastError ?? ''))
+assertWindow('P4.8 A-09 首次失败后', windowOf(fresh.service, sessionFresh, W))
 
 // ── 场景 3：正常压缩（A-03 / A-04）───────────────────────────────────────────
 // 压缩成功也会留下 lastAttemptAt，下一次 schedule 在 60s 失败冷却内直接返回。

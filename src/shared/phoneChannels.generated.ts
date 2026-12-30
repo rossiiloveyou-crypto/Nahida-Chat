@@ -216,6 +216,11 @@ export const PHONE_CHANNEL_MATRIX = [
     "reason": ""
   },
   {
+    "channel": "summary:retry",
+    "status": "allowed",
+    "reason": ""
+  },
+  {
     "channel": "summary:forget",
     "status": "allowed",
     "reason": ""

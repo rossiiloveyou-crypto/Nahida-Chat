@@ -154,6 +154,8 @@ const differences=(a,b)=>({onlyConstants:unique(a.filter(x=>!b.includes(x))),onl
 const sets={invoke:differences(rows.filter(r=>r.direction==='invoke').map(r=>r.symbol),handles.map(r=>r.symbol)),push:differences(rows.filter(r=>r.direction==='push').map(r=>r.symbol),[...pushSymbols]),inbound:differences(rows.filter(r=>r.direction==='inbound').map(r=>r.symbol),listeners.map(r=>r.symbol))}
 const violations=[]
 const desktopOnly=['IPC.phoneStatus','IPC.phoneControl']
+// P4.8 最小手动恢复入口：新增 invoke，不改变既有通道身份/分区。
+const phaseAdditions=['IPC.summaryRetry']
 const invokeReferences=subscriptions.filter(s=>s.kind==='ipcRenderer.invoke').map(s=>s.symbol)
 const invokeDiff=differences(invokeReferences,handles.map(h=>h.symbol))
 if(invokeDiff.onlyConstants.length||invokeDiff.onlyEndpoints.length) violations.push('preload invoke / main handle difference')
@@ -173,10 +175,10 @@ const legacy=JSON.parse(fs.readFileSync(path.join(target,'baseline/p0-channels.j
 // P1 intentionally adds desktop control and shifts source lines. Preserve the immutable P0 identities and semantic inventory.
 const identity = row => ({symbol:row.symbol,channel:row.channel,file:row.file})
 const originalConstants=legacy.channels.map(identity)
-const currentConstants=constants.filter(row=>!desktopOnly.includes(row.symbol)).map(identity)
-const originalHandles=legacy.handles.map(identity), currentHandles=handles.filter(row=>!desktopOnly.includes(row.symbol)).map(identity)
+const currentConstants=constants.filter(row=>![...desktopOnly,...phaseAdditions].includes(row.symbol)).map(identity)
+const originalHandles=legacy.handles.map(identity), currentHandles=handles.filter(row=>![...desktopOnly,...phaseAdditions].includes(row.symbol)).map(identity)
 const sorted = rows => JSON.stringify(rows.toSorted((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))))
-if(sorted(originalConstants)!==sorted(currentConstants)||sorted(originalHandles)!==sorted(currentHandles)||sorted(legacy.listeners.map(identity))!==sorted(listeners.map(identity))) violations.push('P0 identity changed beyond explicit P1 desktop additions')
+if(sorted(originalConstants)!==sorted(currentConstants)||sorted(originalHandles)!==sorted(currentHandles)||sorted(legacy.listeners.map(identity))!==sorted(listeners.map(identity))) violations.push('P0 identity changed beyond explicit P1 desktop/P4.8 retry additions')
 const eventIdentity=({file,kind,snippet})=>({file,kind,snippet})
 if(sorted(legacy.eventUses.map(eventIdentity))!==sorted(eventUses.map(eventIdentity))) violations.push('P0 semantic event identity changed')
 const contract='dispatch 表可行：8 处语义 event 引用中，5 处可用 WebContentsLike 桩满足、3 处系统对话框通道不进白名单。'

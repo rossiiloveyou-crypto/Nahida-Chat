@@ -137,6 +137,16 @@ export function MemorySection() {
     await save({ summary: { ...summaryCfg, ...value } })
   }
 
+  const retrySummary = async (): Promise<void> => {
+    if (!activeSessionId) return
+    try {
+      setSummaryStatus(await window.nahida.summary.retry(activeSessionId))
+      setNotice('已解除当前会话摘要退避并尝试压缩；稍后刷新状态查看结果。')
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
   const forgetSummary = async (): Promise<void> => {
     if (!activeSessionId) return
     try {
@@ -522,6 +532,10 @@ export function MemorySection() {
         )}
 
         <div className="settings-actions" data-ui-target="对话摘要操作">
+          <button type="button" className="btn-ghost" data-ui-target="重试当前会话摘要"
+            disabled={!activeSessionId || !summaryCfg?.enabled} onClick={() => void retrySummary()}>
+            重试当前会话摘要
+          </button>
           <button type="button" className="btn-ghost" onClick={() => void refreshSummary()}>
             刷新状态
           </button>

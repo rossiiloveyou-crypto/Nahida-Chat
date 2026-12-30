@@ -57,6 +57,7 @@ export const IPC = {
   regexScriptsState: 'regex:scripts-state',
 
   summaryStatus: 'summary:status',
+  summaryRetry: 'summary:retry',
   summaryForget: 'summary:forget',
   summaryClear: 'summary:clear',
 

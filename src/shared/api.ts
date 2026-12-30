@@ -280,6 +280,8 @@ export interface NahidaApi {
   summary: {
     /** 整体状态：有多少会话已有摘要、多少条消息被覆盖、数据文件在哪 */
     status: () => Promise<SummaryStatus>
+    /** 解除当前会话退避并立即尝试摘要，不删除旧摘要。 */
+    retry: (sessionId: string) => Promise<SummaryStatus>
     /** 忘掉某条会话的摘要（下一次请求会回落全量历史） */
     forget: (sessionId: string) => Promise<SummaryStatus>
     /** 清空全部摘要（只删摘要，不动聊天记录与 RAG 记忆） */

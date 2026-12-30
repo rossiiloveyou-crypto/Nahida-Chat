@@ -111,6 +111,7 @@ const api: NahidaApi = {
   },
   summary: {
     status: () => ipcRenderer.invoke(IPC.summaryStatus),
+    retry: (sessionId) => ipcRenderer.invoke(IPC.summaryRetry, sessionId),
     forget: (sessionId) => ipcRenderer.invoke(IPC.summaryForget, sessionId),
     clear: () => ipcRenderer.invoke(IPC.summaryClear)
   },

@@ -231,6 +231,7 @@ const DEFAULT_VIEWS = [
   // P8：新建故事区表单（含「背景与剧本设定」与「开场消息」两栏）
   { hash: '/chat', name: 'new-story-dialog', click: ['[data-ui-target="新建对话"]', '[data-ui-target="故事"]', '[data-ui-target="新建故事"]'] },
   { hash: '/settings/memory', name: 'settings-memory' },
+  { hash: '/settings/memory', name: 'settings-summary-retry', scrollY: 440 },
   { hash: '/settings/memory', name: 'settings-story-recall', scrollY: 740, seedStory: true },
   { hash: '/settings/memory', name: 'settings-story-rebuild', scrollY: 1100, seedStory: true },
   { hash: '/settings/memory', name: 'settings-memory-facts', scrollY: 2060, click: '[data-ui-target="普通聊天事实记忆"] summary' },
@@ -973,6 +974,7 @@ app.whenReady().then(async () => {
         'chat-story-drawer': ['跳到消息 10', '从此处分支出新剧情 10'],
         'new-story-dialog': ['故事画像输入'],
         'settings-memory': ['对话摘要参数', '总结模型档案', '总结模型'],
+        'settings-summary-retry': ['重试当前会话摘要'],
         'settings-channels-model': ['渠道模型档案', '渠道模型'],
         'settings-story-recall': ['故事召回开关', '故事召回轮数', '故事召回预算', '故事召回阈值', '故事关键词权重', '故事补查深度', '保存故事召回设置', '补算故事向量'],
         'settings-story-rebuild': ['重建故事归档'],

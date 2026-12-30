@@ -330,7 +330,7 @@ const dirTwo = writeSummaryFile(fs.mkdtempSync(path.join(os.tmpdir(), 'nc-mp-two
     sections: sectionText('DEFAULT-哨兵'),
     updatedAt: 1,
     lastError: null,
-    lastAttemptAt: 1
+    lastAttemptAt: 0 // P4.8：该对照确实没有尝试记录
   },
   [summaryKeyOf('S1', 'work')]: {
     sessionId: 'S1',
@@ -357,7 +357,7 @@ const defaultWindow = two.historyOf(SESSION, 'default').map((item) => item.id).j
 // 两条都按 P4.7 的封顶规则切片；work 的起点更靠后（covered=3），m4 又是 assistant，
 // 被 provider 兼容裁掉，于是只剩 m5。default 用 covered=0 自己的边界，起点更早。
 check('MP-25 work 的窗口只由 work 的 coveredCount 决定（起点在 m3 之后）', workWindow === 'm5', workWindow)
-check('MP-25 对照：default 的 coveredCount=0 → 封顶为最近 W 条而不是全量', defaultWindow === 'm3,m4,m5', defaultWindow)
+check('MP-25 对照：default 没有失败尝试 → 全量', defaultWindow === 'm1,m2,m3,m4,m5', defaultWindow)
 // 再给 default 有效边界，仍以真实 systemBlock 验证两个方向都不串四段。
 Object.assign(two.stateOf('S1', 'default'), { coveredCount: 1, anchorMessageId: 'm1' })
 const validDefault = two.systemBlock(SESSION, 'default')

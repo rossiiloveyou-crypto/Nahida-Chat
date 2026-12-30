@@ -276,6 +276,7 @@ export function createWebNahidaApi(onUnauthorized: () => void = () => {}): Nahid
     },
     summary: {
       status: () => invoke(IPC.summaryStatus),
+      retry: (sessionId) => invoke(IPC.summaryRetry, sessionId),
       forget: (sessionId) => invoke(IPC.summaryForget, sessionId),
       clear: () => invoke(IPC.summaryClear)
     },

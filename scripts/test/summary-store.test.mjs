@@ -131,7 +131,7 @@ await sleep(120)
 check('未达阈值时模型调用 0 次', fake.count() === 0, fake.count())
 check('未达阈值时无摘要', service.stateOf('sess') === null)
 check('未达阈值时注入块为空', service.systemBlock(session) === '')
-check('未达阈值时也按硬窗口封顶（P4.7）', service.historyOf(session).length === 12, service.historyOf(session).length)
+check('P4.8 未达阈值没试过时保留全量', service.historyOf(session).length === 20, service.historyOf(session).length)
 
 for (let i = 20; i < 45; i += 1) session.messages.push(msg('m' + i, i % 2 === 0 ? 'user' : 'assistant', '第 ' + i + ' 句'))
 service.schedule(session, fake.provider, current)

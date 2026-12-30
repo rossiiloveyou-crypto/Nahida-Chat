@@ -19,12 +19,31 @@ import {
   type SummarySections
 } from './types'
 
-/** 失败冷却：压缩失败不推进边界（下轮重试同一批），但冷却期内不再触发 */
+/** 调用失败冷却；拒答另按新增对话轮次退避。 */
 const RETRY_COOLDOWN_MS = 60_000
-/** 单次压缩的超时。四段并发，任一超时即整批失败 */
+/** 单次压缩超时；即使 provider 忽略 signal 也必须结算。 */
 const COMPRESS_TIMEOUT_MS = 90_000
 /** 喂给压缩模型的新增对话字符上限，防止一次把整段历史发出去 */
 const MAX_INPUT_CHARS = 24_000
+
+type SectionResult = { kind: 'ok'; content: string } | { kind: 'refused' }
+type ContentResult = SectionResult | { kind: 'empty' }
+/** 固定表：不根据 provider 异常文案猜安全拒答。异常永远是 transient。 */
+const REFUSAL_PATTERNS = [/I'm sorry/i, /I’m sorry/i, /I can't help/i, /I cannot help/i, /cannot assist/i, /无法协助/, /不能提供/]
+export function classifySummaryContent(raw: string): ContentResult {
+  const content = raw.trim()
+  if (!content) return { kind: 'empty' }
+  if ((content.startsWith('{') && /"error"\s*:/.test(content))
+    || REFUSAL_PATTERNS.some(pattern => pattern.test(content))) return { kind: 'refused' }
+  return { kind: 'ok', content }
+}
+
+interface RefusalBackoff {
+  identity: string
+  failures: number
+  remaining: number
+  lastTail: string
+}
 
 /** 从指定边界向前保留 windowCount 条可读消息；省略边界时从末尾计数。 */
 export function windowStartOf(
@@ -80,6 +99,7 @@ interface CompressContext {
   /** 目标边界那条消息的 id，提交前用它复核历史没被改过 */
   anchor: string
   chatText: string
+  identity: string
 }
 
 /**
@@ -121,6 +141,8 @@ export class SummaryService {
   private loaded = false
   /** 任务按会话 × 人设隔离；对象身份用于阻断删除后旧任务回写及误清新任务 */
   private readonly jobs = new Map<string, SummaryJob>()
+  /** 临时调度状态，不改 summaries.json 格式；删除/重试/换模型即清除。 */
+  private readonly refusals = new Map<string, RefusalBackoff>()
 
   private all(): Map<string, SessionSummary> {
     if (!this.loaded) {
@@ -144,6 +166,11 @@ export class SummaryService {
   /** 调试/设置页用：这条会话当前的摘要状态 */
   stateOf(sessionId: string, personaId = DEFAULT_PERSONA_ID): SessionSummary | null {
     return this.all().get(summaryKeyOf(sessionId, personaId)) ?? null
+  }
+
+  /** 群聊无单一发言人；手动重试只允许选择这条会话已存在的摘要身份。 */
+  personasOf(sessionId: string): string[] {
+    return [...this.all().values()].filter(item => item.sessionId === sessionId).map(item => item.personaId)
   }
 
   /** 设置页顶部的概况。只回统计，不回任何会话正文 */
@@ -235,7 +262,7 @@ export class SummaryService {
    *
    * 三条分支，单位是「条」不是「轮」（W=80 表示 80 条 ≈ 40 轮）：
    * ① 摘要关闭：全量下发——用户明确选择用 token 换完整上下文；
-   * ② 开了摘要但从未成功（无记录 / 边界为 0 / 无锚点）：**仍然封顶**，从末尾数 W 条；
+    * ② 没试过时全量；试过失败（lastAttemptAt > 0）才从末尾数 W 条；
    * ③ 有摘要：窗口 = max(覆盖边界, 硬窗口起点)，既不越过 covered，也不下发无界历史。
    *
    * 🔴 第 ②③ 条是 P4.7 的修复点：压缩一直失败时旧实现会让窗口线性增长
@@ -252,8 +279,9 @@ export class SummaryService {
     const summary = this.all().get(summaryKeyOf(session.id, personaId))
     const resolved = resolveCovered(session, summary, config)
 
-    // ② 从未成功过：没有可回落的覆盖边界，直接从末尾数 W 条。
+    // ② P4.8 补丁 C：首压前不丢上下文；实际尝试后才启用失败封顶。
     if (!summary || resolved.state === 'none') {
+      if (!summary || summary.lastAttemptAt <= 0) return messages
       return this.capWindow(session.id, messages, windowCount, 0, 0)
     }
 
@@ -336,12 +364,13 @@ export class SummaryService {
    * 刻意不 await、不返回 Promise —— 和 chatService.scheduleExtraction 同一姿势。
    */
   schedule(session: Session, provider: LlmProvider, settings: Settings): void
-  schedule(session: Session, personaId: string, provider: LlmProvider, settings: Settings): void
+  schedule(session: Session, personaId: string, provider: LlmProvider, settings: Settings, manual?: boolean): void
   schedule(
     session: Session,
     personaOrProvider: string | LlmProvider,
     providerOrSettings: LlmProvider | Settings,
-    explicitSettings?: Settings
+    explicitSettings?: Settings,
+    manual = false
   ): void {
     // 保持既有三参数测试调用；生产链路显式传入本轮已经解析的人设。
     const personaId = typeof personaOrProvider === 'string' ? personaOrProvider : DEFAULT_PERSONA_ID
@@ -358,15 +387,33 @@ export class SummaryService {
     const map = this.all()
     const current = map.get(key) ?? emptySummary(session.id, personaId)
     const now = Date.now()
-    if (current.lastAttemptAt > 0 && now - current.lastAttemptAt < RETRY_COOLDOWN_MS) return
+    const stored = this.readSettings()
+    const selected = stored.modelProfiles?.find(item => item.id === stored.summary?.profileId)
+    const identity = JSON.stringify([stored.summary?.profileId, stored.summary?.model,
+      selected?.provider ?? settings.provider, selected?.baseUrl ?? settings.baseUrl,
+      selected?.defaultModel ?? settings.model, provider.id])
+    const backoff = this.refusals.get(key)
+    const modelChanged = Boolean(backoff && backoff.identity !== identity)
+    if (manual || modelChanged) this.refusals.delete(key)
+    else if (backoff) {
+      const tail = session.messages.at(-1)?.id ?? ''
+      if (tail === backoff.lastTail || backoff.failures >= 4) return
+      backoff.lastTail = tail
+    }
+    if (!manual && !modelChanged && !backoff && current.lastAttemptAt > 0
+      && now - current.lastAttemptAt < RETRY_COOLDOWN_MS) return
 
     const from = resolveCovered(session, current, config).covered
     const pending = session.messages.slice(from)
     const readable = pending.filter(isReadableMessage)
-    if (readable.length < config.triggerCount) return
+    if (readable.length === 0 || (!manual && readable.length < config.triggerCount)) return
 
     const chatText = renderConversation(pending)
     if (!chatText) return
+
+    // 只扣除本来会请求的合格轮次；默认阈值等待期不消耗 1/4/16。
+    // 手动/换模型已清退避，不能再扣旧 backoff 的计数。
+    if (!manual && !modelChanged && backoff && backoff.remaining-- > 0) return
 
     // 快照：压缩要跑几十秒，期间会话还在追加消息
     const snapshotLength = session.messages.length
@@ -388,7 +435,8 @@ export class SummaryService {
       from,
       target: snapshotLength,
       anchor,
-      chatText
+      chatText,
+      identity
     })
   }
 
@@ -416,6 +464,7 @@ export class SummaryService {
     for (const [key, item] of [...map]) {
       if (!predicate(item)) continue
       map.delete(key)
+      this.refusals.delete(key)
       removed += 1
     }
     for (const [key, job] of [...this.jobs]) {
@@ -435,18 +484,24 @@ export class SummaryService {
 
     try {
       // 四段并发：一次压缩 = 4 个请求。调用方按「每 triggerCount 条一次」控成本。
-      const results = await Promise.all(
+      const settled = await Promise.allSettled(
         SUMMARY_SECTION_KEYS.map((key) =>
           this.updateSection(provider, settings, chatText, key, base.sections[key], controller.signal)
         )
       )
-
-      const sections: SummarySections = {
-        short_term: results[0],
-        long_term: results[1],
-        user_info: results[2],
-        promises: results[3]
-      }
+      const refused = settled.some(result => result.status === 'fulfilled' && result.value.kind === 'refused')
+      const transient = settled.some(result => result.status === 'rejected')
+      const sections: SummarySections = { ...base.sections }
+      const skipped = session.messages.slice(ctx.from, target).filter(isReadableMessage).length
+      const marker = '（此处 ' + skipped + ' 条对话因模型安全策略未能摘要）'
+      settled.forEach((result, index) => {
+        const section = SUMMARY_SECTION_KEYS[index]
+        if (result.status === 'fulfilled' && result.value.kind === 'ok' && (!transient || refused)) {
+          sections[section] = result.value.content
+        } else if (result.status === 'fulfilled' && result.value.kind === 'refused' && !transient) {
+          sections[section] = [base.sections[section], marker].filter(Boolean).join('\n')
+        }
+      })
 
       // ── 提交前复核：历史变了就整批丢弃，边界不前移 ──
       // 没有这一步，撤回一条消息后摘要会把「已删掉的对话」永久记住，
@@ -455,16 +510,25 @@ export class SummaryService {
       if (session.messages[target - 1]?.id !== anchor) return
 
       const key = summaryKeyOf(job.sessionId, job.personaId)
-      if (this.jobs.get(key) !== job || job.controller.signal.aborted) return
+      if (this.jobs.get(key) !== job) return
+      const failures = refused ? (this.refusals.get(key)?.failures ?? 0) + 1 : 0
+      if (refused) {
+        this.refusals.set(key, { identity: ctx.identity, failures,
+          remaining: [1, 4, 16][failures - 1] ?? Infinity, lastTail: session.messages.at(-1)?.id ?? '' })
+      } else this.refusals.delete(key)
+      const errors = settled.flatMap(result => result.status === 'rejected'
+        ? [result.reason instanceof Error ? result.reason.message : String(result.reason)] : [])
+      const lastError = [refused ? '被模型拒绝' + (failures >= 4 ? '，已暂停自动摘要，请手动重试或更换摘要模型' : '，已启用轮次退避') : '',
+        transient ? '调用失败：' + errors.join('；') : ''].filter(Boolean).join('；') || null
       const map = this.all()
       map.set(key, {
         sessionId: job.sessionId,
         personaId: job.personaId,
-        coveredCount: target,
-        anchorMessageId: anchor,
+        coveredCount: transient ? base.coveredCount : target,
+        anchorMessageId: transient ? base.anchorMessageId : anchor,
         sections,
-        updatedAt: Date.now(),
-        lastError: null,
+        updatedAt: transient && !refused ? base.updatedAt : Date.now(),
+        lastError,
         lastAttemptAt: base.lastAttemptAt
       })
       this.persist()
@@ -487,10 +551,7 @@ export class SummaryService {
     }
   }
 
-  /**
-   * 单段改写。空响应按失败处理：某些 provider 故障时会返空串，
-   * 当成功写回会静默丢掉这一批对话，违背「失败不推进边界」的语义。
-   */
+  /** 单段改写；空响应依 §12 的段语义与旧内容判定，不推测是否安全拒答。 */
   private async updateSection(
     provider: LlmProvider,
     settings: Settings,
@@ -498,7 +559,7 @@ export class SummaryService {
     key: SummarySectionKey,
     oldContent: string,
     signal: AbortSignal
-  ): Promise<string> {
+  ): Promise<SectionResult> {
     const maxChars = this.config().limits[key]
     const old = truncateChars(oldContent.trim(), maxChars) || '（空）'
     const messages: LlmMessage[] = [
@@ -510,17 +571,28 @@ export class SummaryService {
       }
     ]
 
-    let raw = ''
-    for await (const event of provider.stream({ messages, settings, signal, tools: [] })) {
-      if (event.type === 'text') raw += event.text
-      // 压缩阶段绝不允许工具调用：这里没有审批闸，放进来等于开后门
-      if (event.type === 'tool_call') throw new Error('压缩阶段出现工具调用，已中止')
-      if (event.type === 'finish') break
+    let onAbort: () => void = () => {}
+    const aborted = new Promise<never>((_resolve, reject) => {
+      onAbort = () => reject(new Error('摘要调用超时或取消'))
+      signal.addEventListener('abort', onAbort, { once: true })
+      if (signal.aborted) onAbort()
+    })
+    const read = async (): Promise<SectionResult> => {
+      let raw = ''
+      for await (const event of provider.stream({ messages, settings, signal, tools: [] })) {
+        if (event.type === 'text') raw += event.text
+        if (event.type === 'tool_call') throw new Error('压缩阶段出现工具调用，已中止')
+        if (event.type === 'finish') break
+      }
+      const result = classifySummaryContent(raw)
+      if (result.kind !== 'empty') return result
+      if (key === 'promises' || ((key === 'long_term' || key === 'user_info') && !oldContent.trim())) {
+        return { kind: 'ok', content: '' }
+      }
+      throw new Error('摘要返回空内容（' + key + '）')
     }
-
-    const cleaned = raw.trim()
-    if (!cleaned) throw new Error('模型返回空内容（' + key + '）')
-    return cleaned
+    try { return await Promise.race([read(), aborted]) }
+    finally { signal.removeEventListener('abort', onAbort) }
   }
 
   private persist(): void {

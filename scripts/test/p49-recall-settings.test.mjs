@@ -51,7 +51,7 @@ let holdSave = false
 let downloads = 0
 let ensures = 0
 let statusCalls = 0
-const summaryCalls = { status: 0, forget: [], clear: 0 }
+const summaryCalls = { status: 0, retry: [], forget: [], clear: 0 }
 let summaryStatus = { sessionCount: 2, coveredMessages: 23, lastUpdatedAt: 0, file: 'fixture/summaries.json', lastError: null }
 const memoryStatus = { modelReady: false, modelInstalled: false, modelId: 'fixture-offline', dimensions: 0,
   entryCount: 0, dbPath: 'fixture/main-memory.db', lastError: null }
@@ -74,6 +74,7 @@ window.nahida = {
   story: { recallStatus: async () => { statusCalls++; return api.storyRecallStatus() } },
   summary: {
     status: async () => { summaryCalls.status++; return { ...summaryStatus } },
+    retry: async id => { summaryCalls.retry.push(id); return { ...summaryStatus } },
     forget: async id => { summaryCalls.forget.push(id); return { ...summaryStatus, sessionCount: 1 } },
     clear: async () => { summaryCalls.clear++; summaryStatus = { ...summaryStatus, sessionCount: 0, coveredMessages: 0 }; return summaryStatus }
   },
@@ -148,6 +149,7 @@ const select = async (name, value) => {
 const legacySummaryDOM = node => {
   const clone = node.cloneNode(true)
   for (const name of ['总结模型档案', '总结模型']) clone.querySelector('[data-ui-target="' + name + '"]')?.closest('label').remove()
+  clone.querySelector('[data-ui-target="重试当前会话摘要"]')?.remove() // P4.8 单独验新增入口，旧区域仍逐字比对
   const stripWhitespace = parent => {
     for (const child of [...parent.childNodes]) {
       if (child.nodeType === 3 && !child.textContent.trim()) child.remove()
@@ -338,7 +340,8 @@ try {
     await click(input[0]); assert.equal(fresh().summary.enabled, false)
     assert.equal(input[1].disabled, true)
     await click(input[0]); assert.equal(fresh().summary.enabled, true)
-    const actions = target('对话摘要操作').querySelectorAll('button'), count = summaryCalls.status
+    await click(target('重试当前会话摘要')); assert.deepEqual(summaryCalls.retry, ['summary-active'])
+    const actions = target('对话摘要操作').querySelectorAll('button:not([data-ui-target])'), count = summaryCalls.status
     await click(actions[0]); assert.equal(summaryCalls.status, count + 1)
     await click(actions[1]); assert.deepEqual(summaryCalls.forget, ['summary-active'])
     await click(actions[2]); assert.equal(summaryCalls.clear, 1); assert.equal(actions[2].disabled, true)
@@ -551,9 +554,8 @@ try {
       const recalled = [...block.matchAll(/Q10_(?:ARCHIVED|REPLY)_(\d+)/g)].map(match => Number(match[1]))
       assert.ok(recalled.length && recalled.every(index => index < 56), 'all recalled content excludes the final four rounds')
       assert.equal(captured.at(-1).size, 8)
-      // P4.7：从未压缩成功也必须封顶，于是只有最近 W(=8) 条原文进 payload，
-      // 被挤掉的 56 轮正是故事召回要补回来的部分（这正是本用例的立意）。
-      assert.equal(after.filter(m => m.role !== 'system').length, 8, 'no-summary history is capped at W')
+      // P4.8 C：没试过摘要不裁原文；召回候选仍按 W 排除最近窗口。
+      assert.equal(after.filter(m => m.role !== 'system').length, 120, 'P4.8 unattempted history remains complete')
       console.log('Q10 entry evidence: ' + JSON.stringify({ rounds: 60, history: 120, guard: 8, before: 0, after: report.hitRounds, top: report.top }))
       for (const windowCount of [80, 40, 8, 0, 200]) {
         store.save({ summary: { ...store.get().summary, windowCount } })
@@ -562,8 +564,8 @@ try {
       }
       const get = store.get
       store.get = function() { return { ...get.call(this), summary: undefined } }
-      // P4.7：summary 整段缺失时按出厂默认 W=12 封顶，guard(80) 不再把它放大回 80
-      try { await payload(); assert.equal(captured.at(-1).size, 12) }
+      // P4.8 C：summary 缺失时全量原文，召回 guard 保持独立默认 80。
+      try { await payload(); assert.equal(captured.at(-1).size, 80) }
       finally { store.get = get }
     } finally { memory.buildStoryContextBlock = original }
   })

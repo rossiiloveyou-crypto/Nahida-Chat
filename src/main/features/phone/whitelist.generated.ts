@@ -127,6 +127,10 @@ export const allowed = new Map<string, string>([
     ""
   ],
   [
+    "summary:retry",
+    ""
+  ],
+  [
     "summary:forget",
     ""
   ],

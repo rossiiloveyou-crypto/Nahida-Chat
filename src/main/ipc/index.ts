@@ -109,6 +109,7 @@ export function registerIpcHandlers(): void {
   // 对话摘要：把窗口外的对话压成四段文本（与上面的 memory:* 是两套东西）。
   // forget 只删一条会话的摘要，clear 删全部摘要；两者都不动 sessions.json 与 memory.db。
   ipcMain.handle(IPC.summaryStatus, () => summaryService.status())
+  ipcMain.handle(IPC.summaryRetry, (_event, sessionId: string) => chatService.retrySummary(String(sessionId ?? '')))
   ipcMain.handle(IPC.summaryForget, (_event, sessionId: string) => {
     summaryService.forget(String(sessionId ?? ''))
     return summaryService.status()

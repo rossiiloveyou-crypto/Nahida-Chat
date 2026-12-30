@@ -5,6 +5,11 @@
 
 ## 需求 → 位置 → 代码
 
+### 摘要健壮性（P4.8）
+
+- 设置 → 长期记忆 → 对话摘要操作新增「重试当前会话摘要」；解除当前会话/人设退避并尝试压缩，保留旧摘要，不生成聊天消息。
+- 定位视图 `settings-summary-retry` 专门下滚展示完整按钮；`settings-memory` 保留模型选择器视图。代码为 MemorySection.tsx → summary.retry → chatService.retrySummary → SummaryService.schedule。
+
 ### 手机功能面（P4.5）
 
 - 设置页 720px 断点补齐内容区单列、长路径换行、表格重排及 44px 触摸目标；手机连接页显示桌面管理能力的限制原因。保留 P4.6 模型名称行规则。

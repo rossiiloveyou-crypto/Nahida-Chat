@@ -504,6 +504,26 @@ class ChatService {
    *    模型看到的时间线会前后打架（摘要锚点也会跟着漂）；
    *  - 失败原因不进正文：正文永远是模型说的话，错误是我们的。
    */
+  /** 手动摘要只复用现有模型/租户解析，不生成聊天消息、不删除摘要。 */
+  retrySummary(sessionId: string) {
+    this.ensureLoaded()
+    const session = this.sessions.find(item => item.id === sessionId)
+    if (!session) throw new Error('会话不存在')
+    const settings = this.effectiveSettings(session, settingsStore.get())
+    const provider = this.summaryProvider(settings, createProvider(settings))
+    const channel = parseChannelKey(session.id)
+    const personas = channel?.chatType === 'group'
+      ? summaryService.personasOf(session.id)
+      : [this.activePersonaOf(channel ? channel.chatId : ROOT_USER_ID)]
+    if (personas.length === 0) {
+      throw new Error('该群聊会话还没有摘要记录，请等群里下一条消息触发')
+    }
+    for (const personaId of personas) {
+      summaryService.schedule(session, personaId, provider, settings, true)
+    }
+    return summaryService.status()
+  }
+
   async retry(sessionId: string, messageId: string, sender: WindowLike): Promise<Message> {
     return this.restartTurn(sessionId, messageId, windowSink(sender))
   }
